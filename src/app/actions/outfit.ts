@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/src/lib/supabase/server'
+import { pilotFeatureEnabled } from '@/src/lib/config/pilot'
 import {
   recommendOutfits,
   outfitKey,
@@ -604,7 +605,7 @@ export async function getDailyOutfit(): Promise<DailyOutfit | null> {
 
   const scheduledFor = localCalendarDate(timezone)
 
-  if (process.env.ENABLE_METERED_DAILY_AI === 'true') {
+  if (pilotFeatureEnabled('ENABLE_METERED_DAILY_AI')) {
     const candidates = recommendOutfits(items, dna, { topN: 10, signals })
     const fallback = candidates[0]
     if (!fallback) return null

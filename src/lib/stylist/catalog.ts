@@ -1,4 +1,5 @@
 import { STYLE_DIMENSIONS, type StyleVector } from '@/src/lib/quiz/scoring'
+import {isAuthorizedPilot} from '@/src/lib/config/environment'
 import { gaps, occasions, type Collection, type Gap, type Occasion, type Intent } from './intent'
 
 const shops = {
@@ -69,7 +70,7 @@ export function inspectCatalog(json: string | undefined, now = Date.now()): { pr
 
 export function readCatalog(json: string | undefined, now = Date.now()): Product[] {
   const {products,diagnostics}=inspectCatalog(json,now)
-  if(process.env.VERCEL_ENV==='preview' && process.env.NEXT_PUBLIC_SUPABASE_URL==='https://xaxwzncbvmxicbnvjfad.supabase.co') {
+  if(isAuthorizedPilot(process.env)) {
     console.info(JSON.stringify({event:'stylist.catalog_eligibility',...diagnostics}))
   }
   return products

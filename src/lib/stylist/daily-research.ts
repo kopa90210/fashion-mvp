@@ -1,4 +1,6 @@
 import 'server-only'
+import { assertPrivilegedConfig } from '@/src/lib/config/environment'
+import { pilotFeatureEnabled } from '@/src/lib/config/pilot'
 import {createHash} from 'node:crypto'
 import {createClient} from '@supabase/supabase-js'
 import {preferencesEnabled} from './shopping-preferences'
@@ -14,13 +16,15 @@ function canonical(v:unknown):unknown {
 }
 export function researchFingerprint(context:StylistContext,collection:Collection,budget:number|null,sizes:ShoppingSizes,catalog:Product[],live:boolean):string {
  const items=[...context.items].sort((a,b)=>a.id.localeCompare(b.id))
- return createHash('sha256').update(JSON.stringify(canonical(['research-v1',new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),items,context.dna,context.signals,collection,budget,sizes,catalog,live,process.env.ENABLE_METERED_SHOPPER_AI,process.env.ENABLE_METERED_STYLIST_AI]))).digest('hex')
+ return createHash('sha256').update(JSON.stringify(canonical(['research-v1',new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),items,context.dna,context.signals,collection,budget,sizes,catalog,live,String(pilotFeatureEnabled('ENABLE_METERED_SHOPPER_AI')),String(pilotFeatureEnabled('ENABLE_METERED_STYLIST_AI'))]))).digest('hex')
 }
 function client(){
  if(!preferencesEnabled())throw new Error('Research cache disabled')
  const key=process.env.SUPABASE_SECRET_KEY||process.env.SUPABASE_SERVICE_KEY||process.env.SUPABASE_SERVICE_ROLE_KEY
  if(!key)throw new Error('Research cache configuration unavailable')
- return createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
+ const url=process.env.NEXT_PUBLIC_SUPABASE_URL
+ assertPrivilegedConfig(process.env, key, { url })
+ return createClient(url!,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
 }
 export type ResearchClaim={status:'claimed';token:string}|{status:'busy'}|{status:'completed';result:Result;checkedAt:string}
 export async function claimResearch(userId:string,fingerprint:string):Promise<ResearchClaim>{

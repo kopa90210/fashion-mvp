@@ -1,4 +1,5 @@
 import type {Collection} from './intent'
+import {isAuthorizedPilot} from '@/src/lib/config/environment'
 import {parseShoppingSizes,type ShoppingSizes} from './shopping-sizes'
 export type ShoppingPreferences={collection:Collection;budget:number;sizes:ShoppingSizes}
 export function parseShoppingPreferences(raw:unknown):ShoppingPreferences|null{
@@ -10,5 +11,5 @@ export function parseShoppingPreferences(raw:unknown):ShoppingPreferences|null{
  return sizes?{collection:p.collection,budget:p.budget,sizes}:null
 }
 export function preferencesEnabled(env:Readonly<Record<string,string|undefined>>=process.env):boolean{
- return env.VERCEL_ENV==='preview'&&env.VERCEL_GIT_COMMIT_REF==='fix/phase6-p0-reliability-cloud'&&env.NEXT_PUBLIC_SUPABASE_URL==='https://xaxwzncbvmxicbnvjfad.supabase.co'
+ return isAuthorizedPilot(env)
 }

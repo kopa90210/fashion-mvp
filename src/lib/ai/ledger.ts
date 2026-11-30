@@ -1,4 +1,5 @@
 import 'server-only'
+import { assertPrivilegedConfig } from '@/src/lib/config/environment'
 import { createClient } from '@supabase/supabase-js'
 import type { Provider } from './orchestrator'
 
@@ -13,6 +14,7 @@ function client() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY
   if (!url || !key) throw new Error('AI ledger configuration unavailable')
+  assertPrivilegedConfig(process.env, key, { url })
   return createClient(url,key,{auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}})
 }
 function args(k: DecisionKey) { return {p_user_id:k.userId,p_request_id:k.requestId,p_component:k.component} }

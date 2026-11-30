@@ -1,4 +1,5 @@
 import { createClient } from '@/src/lib/supabase/server'
+import { pilotFeatureEnabled } from '@/src/lib/config/pilot'
 import { loadStylistWardrobe } from '@/src/lib/stylist/wardrobe'
 import { reserveStylistQuota } from '@/src/lib/stylist/quota'
 import { targets,type Target } from '@/src/lib/stylist/wardrobe-intelligence'
@@ -6,7 +7,7 @@ import { meteredWardrobe } from '@/src/lib/stylist/metered-wardrobe'
 const respond=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}})
 export async function POST(request:Request){
  try{
-  if(process.env.ENABLE_WARDROBE_INTELLIGENCE!=='true'&&process.env.ENABLE_STYLE_TRANSFORMATION!=='true')return respond({error:'Not enabled'},404)
+  if(!pilotFeatureEnabled('ENABLE_WARDROBE_INTELLIGENCE')&&!pilotFeatureEnabled('ENABLE_STYLE_TRANSFORMATION'))return respond({error:'Not enabled'},404)
   const url=new URL(request.url),origin=request.headers.get('origin'),host=request.headers.get('host')??url.host
   if(request.headers.get('sec-fetch-site')==='cross-site'||(origin&&origin!==url.protocol+'//'+host))return respond({error:'Origin denied'},403)
   if(request.headers.get('content-type')?.split(';')[0]!=='application/json'||!request.body)return respond({error:'Invalid request'},400)
@@ -22,7 +23,7 @@ export async function POST(request:Request){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))return respond({error:'Invalid request'},400)
   const target=(raw as Record<string,unknown>).target
   if(target!==null&&!targets.includes(target as Target))return respond({error:'Invalid target'},400)
-  if((target===null?process.env.ENABLE_WARDROBE_INTELLIGENCE:process.env.ENABLE_STYLE_TRANSFORMATION)!=='true')return respond({error:'Not enabled'},404)
+  if(!pilotFeatureEnabled(target===null?'ENABLE_WARDROBE_INTELLIGENCE':'ENABLE_STYLE_TRANSFORMATION'))return respond({error:'Not enabled'},404)
   const requestId=request.headers.get('Idempotency-Key')
   if(!requestId||!(/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(requestId)))return respond({error:'Invalid request ID'},400)
   const supabase=await createClient()

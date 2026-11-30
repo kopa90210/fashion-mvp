@@ -1,6 +1,7 @@
 import { createStylistMetrics, type Outcome } from '@/src/lib/stylist/observability'
 import type { AiTelemetry } from '@/src/lib/stylist/telemetry'
 import { createHash } from 'node:crypto'
+import { pilotFeatureEnabled } from '@/src/lib/config/pilot'
 import { createClient } from '@/src/lib/supabase/server'
 import { readCatalog } from '@/src/lib/stylist/catalog'
 import { classifyWithGemini } from '@/src/lib/stylist/gemini'
@@ -80,7 +81,7 @@ export async function POST(request: Request) {
   const sizes=parseShoppingSizes(input.sizes)
   if(!sizes)return respond({error:'Enter a standard clothing or shoe size, such as M, W32 or EU 42.'},400,'invalid_input')
   const requestId = request.headers.get('Idempotency-Key')
-  if ((!daily || process.env.ENABLE_METERED_SHOPPER_AI === 'true') && (!requestId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId))) {
+  if ((!daily || pilotFeatureEnabled('ENABLE_METERED_SHOPPER_AI')) && (!requestId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId))) {
     return respond({ error: 'A valid Idempotency-Key is required' }, 400, 'invalid_input')
   }
     metrics.stage('auth')
@@ -114,7 +115,7 @@ export async function POST(request: Request) {
     const ownedFallback=async()=>{
       const intent:Intent={...discoveryIntent,mode:'restyle'}
       const base=recommendations(context,[],intent,collection)
-      if(!requestId||!context.items.length||process.env.ENABLE_METERED_STYLIST_AI!=='true')return base
+      if(!requestId||!context.items.length||!pilotFeatureEnabled('ENABLE_METERED_STYLIST_AI'))return base
       try{
         const {styleOwned}=await import('@/src/lib/stylist/metered-stylist')
         const styled=await styleOwned({userId:user.id,requestId,question:question||'Create distinct wearable outfits using my existing wardrobe.',collection,context,intent,singleAttempt:true})
@@ -127,7 +128,7 @@ export async function POST(request: Request) {
     let criteria:PurchaseCriteria|null=null
     if(inferredGap){
       discoveryIntent.role=discoveryGap(context,discoveryIntent,collection)
-      if(requestId&&context.items.length&&catalog.length===0&&liveEnabled&&process.env.ENABLE_METERED_SHOPPER_AI==='true'&&discoveryIntent.budget!==null&&discoveryIntent.budget>0){
+      if(requestId&&context.items.length&&catalog.length===0&&liveEnabled&&pilotFeatureEnabled('ENABLE_METERED_SHOPPER_AI')&&discoveryIntent.budget!==null&&discoveryIntent.budget>0){
         const {meteredGap}=await import('@/src/lib/stylist/metered-gap')
         const gap=await meteredGap({userId:user.id,requestId,context,intent:{...discoveryIntent,role:null},collection,question})
         if(!gap)return respond({error:'Wardrobe analysis is still processing. Try again shortly.',code:'STYLIST_BUSY'},409,'busy')
@@ -147,7 +148,7 @@ export async function POST(request: Request) {
     if(size)gapAdvice.push(arabic?`المقاس المطلوب: ${size}. لازم تتأكد من توفره عند المتجر.`:`Preferred size: ${size}. Availability in this size must be checked with the retailer.`)
     if(criteria){const terms=[criteria.color,criteria.material,criteria.subtype].filter(Boolean).join(' ');if(terms)gapAdvice.push(arabic?`مواصفات البحث المقترحة: ${terms}`:`Suggested search criteria: ${terms}.`)}
     if (requestId && context.items.length && catalog.length===0 && liveEnabled &&
-        process.env.ENABLE_METERED_SHOPPER_AI==='true' && discoveryIntent.mode==='shop' &&
+        pilotFeatureEnabled('ENABLE_METERED_SHOPPER_AI') && discoveryIntent.mode==='shop' &&
         discoveryIntent.role!==null && discoveryIntent.budget!==null && discoveryIntent.budget>0) {
       metrics.stage('provider')
       const allowed=await reserveStylistQuota(user.id,'gemini_daily')
@@ -165,7 +166,7 @@ export async function POST(request: Request) {
       metrics.stage('recommendation')
       return respond({...await ownedFallback(),discovery,explanation:[...gapAdvice,arabic?'مفيش منتج اتأكدنا من سعره وتوفره؛ مش هنرشح شراء قبل التحقق.':'No product offer was verified. We cannot recommend a purchase yet.']},200,'success')
     }
-    if (daily && requestId && context.items.length && process.env.ENABLE_METERED_SHOPPER_AI === 'true') {
+    if (daily && requestId && context.items.length && pilotFeatureEnabled('ENABLE_METERED_SHOPPER_AI')) {
       metrics.stage('provider')
       const { meteredShopper } = await import('@/src/lib/stylist/metered-shopper')
       const intent: Intent = { mode: 'shop', occasion: context.signals?.primaryOccasion === 'work-university' ? 'work' : context.signals?.primaryOccasion === 'going-out' ? 'going-out' : 'everyday', role: null, budget }
@@ -174,7 +175,7 @@ export async function POST(request: Request) {
       metrics.stage('recommendation')
       return respond(result,200,'success')
     }
-    if (!daily && requestId && context.items.length && process.env.ENABLE_METERED_STYLIST_AI === 'true') {
+    if (!daily && requestId && context.items.length && pilotFeatureEnabled('ENABLE_METERED_STYLIST_AI')) {
       metrics.stage('provider')
       const { meteredStylist } = await import('@/src/lib/stylist/metered-stylist')
       const result = await meteredStylist({ userId: user.id, requestId, question, collection, budget, context, catalog })

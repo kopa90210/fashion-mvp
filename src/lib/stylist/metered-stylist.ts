@@ -1,4 +1,5 @@
 import 'server-only'
+import { pilotFeatureEnabled } from '@/src/lib/config/pilot'
 import { createHash } from 'node:crypto'
 import { decidePersisted } from '@/src/lib/ai/persisted'
 import { outfitAdapter } from '@/src/lib/ai/outfit-adapters'
@@ -58,7 +59,7 @@ export async function meteredStylist(args:{userId:string;requestId:string;questi
  const intent:Intent={...resolved,budget:resolved.budget===null?budget:budget===null?resolved.budget:Math.min(resolved.budget,budget)}
  const base=recommendations(context,catalog,intent,collection)
  const provenance:StylistProvenance={intent:parsed.provenance,selection:null,shopping:'DETERMINISTIC_ONLY',unlock:'DETERMINISTIC_ONLY'}
- if(intent.mode==='shop'&&intent.role&&intent.budget!==null&&process.env.ENABLE_METERED_SHOPPER_AI==='true') {
+ if(intent.mode==='shop'&&intent.role&&intent.budget!==null&&pilotFeatureEnabled('ENABLE_METERED_SHOPPER_AI')) {
   const {meteredShopper}=await import('./metered-shopper')
   const result=await meteredShopper({userId,requestId,context,catalog,intent,collection,daily:false})
   return result?{...result,provenance}:null
