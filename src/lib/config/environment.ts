@@ -4,14 +4,19 @@ export const STAGING_URL = 'https://xaxwzncbvmxicbnvjfad.supabase.co'
 export const PRODUCTION_URL = 'https://wwmumdmpruqwralxniwk.supabase.co'
 export const PILOT_BRANCH = 'fix/phase6-p0-reliability-cloud'
 
-export function isHosted(env: Environment): boolean {
-  return env.VERCEL === '1' || env.VERCEL_ENV !== undefined ||
-    env.VERCEL_GIT_COMMIT_REF !== undefined || env.VERCEL_URL !== undefined
+export function isHosted(env: Environment, url = env.NEXT_PUBLIC_SUPABASE_URL): boolean {
+  return env.VERCEL === '1' || env.VERCEL_ENV !== undefined || env.VERCEL_TARGET_ENV !== undefined ||
+    env.VERCEL_GIT_COMMIT_REF !== undefined || env.VERCEL_URL !== undefined ||
+    // A production-mode beta build must fail closed if Vercel omits system metadata.
+    (env.NODE_ENV === 'production' && (
+      url === STAGING_URL || url === PRODUCTION_URL ||
+      (Boolean(env.APP_ORIGIN) && !isLoopback(env.APP_ORIGIN))
+    ))
 }
 
 /** Exact comparison intentionally rejects trailing paths, ports and lookalike hosts. */
 export function assertDatabaseIsolation(env: Environment, { url } = { url: env.NEXT_PUBLIC_SUPABASE_URL }): void {
-  if (!isHosted(env)) return // preserve existing local and credential-free CI workflows
+  if (!isHosted(env, url)) return // preserve existing local and credential-free CI workflows
   if (env.VERCEL_ENV === 'production' && url === PRODUCTION_URL) return
   if (env.VERCEL_ENV === 'preview' && url === STAGING_URL) return
   if (env.VERCEL_ENV === 'development' && (url === STAGING_URL || isLoopback(url))) return
@@ -63,7 +68,7 @@ export function assertHostedPublicConfig(
   { url, key } = { url: env.NEXT_PUBLIC_SUPABASE_URL, key: env.NEXT_PUBLIC_SUPABASE_ANON_KEY },
 ): void {
   assertDatabaseIsolation(env, { url })
-  if (!isHosted(env)) return
+  if (!isHosted(env, url)) return
   assertPublicConfig(url, key)
   if (!isLoopback(url) && !key!.startsWith('sb_publishable_') && !key!.startsWith('eyJ')) {
     throw new Error('Hosted public credential format rejected')
@@ -83,7 +88,7 @@ export function assertPrivilegedConfig(
     const claims = jwtClaims(key)
     if (!claims || claims.role !== 'service_role') throw new Error('Privileged database credential rejected')
     assertKeyProject(url, claims)
-  } else if (isHosted(env) && !isLoopback(url) && !key.startsWith('sb_secret_')) {
+  } else if (isHosted(env, url) && !isLoopback(url) && !key.startsWith('sb_secret_')) {
     throw new Error('Hosted privileged credential format rejected')
   }
 }

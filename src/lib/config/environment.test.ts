@@ -21,6 +21,29 @@ describe('R0-01C database isolation', () => {
     expect(() => assertPrivilegedConfig(preview, 'sb_secret_fixture', { url: PRODUCTION_URL }))
       .toThrow('Hosted database configuration rejected')
   })
+  it.each([STAGING_URL, PRODUCTION_URL])('requires hosted metadata for a known database in a production-mode build', url => {
+    expect(() => assertHostedPublicConfig({
+      NODE_ENV: 'production', NEXT_PUBLIC_SUPABASE_URL: url, NEXT_PUBLIC_SUPABASE_ANON_KEY: 'sb_publishable_fixture',
+    })).toThrow('Hosted database configuration rejected')
+  })
+  it('rejects a hosted signup origin even if the database and metadata are missing', () => {
+    expect(() => assertHostedPublicConfig({ NODE_ENV: 'production', APP_ORIGIN: 'https://preview.example' }))
+      .toThrow('Hosted database configuration rejected')
+  })
+  it('rejects a hosted target marker without the deployment environment', () => {
+    expect(() => assertHostedPublicConfig({ VERCEL_TARGET_ENV: 'preview', NEXT_PUBLIC_SUPABASE_URL: STAGING_URL }))
+      .toThrow('Hosted database configuration rejected')
+  })
+  it('checks the bound database when runtime metadata and the runtime URL are missing', () => {
+    expect(() => assertPrivilegedConfig({ NODE_ENV: 'production' }, 'sb_secret_fixture', { url: STAGING_URL }))
+      .toThrow('Hosted database configuration rejected')
+  })
+  it('preserves local development and the credential-free production-mode CI build', () => {
+    expect(() => assertHostedPublicConfig({ NODE_ENV: 'development', NEXT_PUBLIC_SUPABASE_URL: STAGING_URL })).not.toThrow()
+    expect(() => assertHostedPublicConfig({
+      NODE_ENV: 'production', APP_ORIGIN: 'http://localhost:3000', NEXT_PUBLIC_SUPABASE_URL: 'https://ci-placeholder.supabase.co',
+    })).not.toThrow()
+  })
   it('checks public key role and project', () => {expect(() => assertPublicConfig(STAGING_URL,jwt('anon','xaxwzncbvmxicbnvjfad'))).not.toThrow();expect(() => assertPublicConfig(STAGING_URL,jwt('anon','wwmumdmpruqwralxniwk'))).toThrow();expect(() => assertPublicConfig(STAGING_URL,jwt('service_role','xaxwzncbvmxicbnvjfad'))).toThrow();expect(() => assertPublicConfig(STAGING_URL,'sb_secret_fixture')).toThrow()})
   it('checks hosted privileged key type', () => {expect(() => assertPrivilegedConfig(preview,'sb_secret_fixture')).not.toThrow();expect(() => assertPrivilegedConfig(preview,'sb_publishable_fixture')).toThrow();expect(() => assertPrivilegedConfig(preview,jwt('anon','xaxwzncbvmxicbnvjfad'))).toThrow();expect(() => assertPrivilegedConfig(preview,jwt('service_role','wwmumdmpruqwralxniwk'))).toThrow()})
 })
