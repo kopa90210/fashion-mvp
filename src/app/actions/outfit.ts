@@ -609,11 +609,19 @@ export async function getDailyOutfit(): Promise<DailyOutfit | null> {
     const candidates = recommendOutfits(items, dna, { topN: 10, signals })
     const fallback = candidates[0]
     if (!fallback) return null
-    // The ledger is the authoritative result; legacy async enqueue is bypassed.
+    const reasons = buildReasons(fallback, dna)
     const decision = await generateMeteredDaily(userId, scheduledFor, dna, signals, items, {
-      item_ids: fallback.items.map(i => i.id), reasoning: buildReasons(fallback, dna), styling_tip: null,
+      item_ids: fallback.items.map(i => i.id), reasoning: reasons, styling_tip: null,
+    }).catch(() => {
+      console.warn('[outfit] metered daily unavailable; using engine')
+      return null
     })
-    if (!decision?.value) return null
+    if (!decision?.value) {
+      const id = await persistOutfit(supabase, fallback, 'engine', reasons, null, {
+        fallback_reason: 'metered_daily_unavailable',
+      })
+      return { ...fallback, id, vector: dna, reasons }
+    }
     const pool = new Map(items.map(i => [i.id,i]))
     const selected = decision.value.item_ids.map(id => pool.get(id)!)
     const outfit = { items: selected, score: scoreOutfit(selected,dna,signals) }
