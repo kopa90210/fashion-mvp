@@ -44,7 +44,7 @@ export function validateCompatibility(raw:unknown,candidate:ShopCandidate):{look
 }
 export function materializeLooks(candidate:ShopCandidate,ids:string[]):Look[]{
  const selected=new Set(ids)
- return candidate.looks.filter(l=>selected.has(l.id)).map(l=>({pieces:l.items.map(i=>({name:i.display_name,owned:i.id!=='catalog:'+candidate.product.id}))}))
+ return candidate.looks.filter(l=>selected.has(l.id)).map(l=>({pieces:l.items.map(i=>({name:i.display_name,owned:i.id!=='catalog:'+candidate.product.id,...(i.id!=='catalog:'+candidate.product.id?{itemId:i.id}:{})}))}))
 }
 
 /** AI constructs looks; this boundary accepts only canonical owned IDs plus one product. */
@@ -77,5 +77,5 @@ export function validateCreativeShoppingLooks(raw:unknown,owned:WardrobeItem[],p
 export function materializeCreativeShoppingLooks(outfits:string[][],owned:WardrobeItem[],product:Product):Look[]{
  const pool=new Map(owned.map(i=>[i.id,i.display_name]))
  const anchor='catalog:'+product.id
- return outfits.map(ids=>({origin:'ai_selected',pieces:ids.map(id=>({name:id===anchor?product.title:pool.get(id)!,owned:id!==anchor}))}))
+ return outfits.map(ids=>({origin:'ai_selected',pieces:ids.map(id=>({name:id===anchor?product.title:pool.get(id)!,owned:id!==anchor,...(id!==anchor?{itemId:id}:{})}))}))
 }

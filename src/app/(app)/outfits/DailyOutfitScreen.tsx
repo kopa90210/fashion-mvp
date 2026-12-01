@@ -229,26 +229,21 @@ export default function DailyOutfitScreen({
   }
 
   return (
-    <main className="px-5 py-7 text-[#1d1b18] sm:px-8 lg:py-10">
+    <main className="px-5 py-7 text-[#1d1b18] dark:bg-[#211e1a] dark:text-[#f4ede4] sm:px-8 lg:py-10">
       <div className="mx-auto max-w-xl">
         <header className="mb-6">
           <h1 className="text-3xl font-medium tracking-tight sm:text-4xl">Today</h1>
           {personal ? (
-            <p className="mt-2 text-sm text-[#6d6257]">From your wardrobe</p>
+            <p className="mt-2 text-sm text-[#6d6257] dark:text-[#cabdab]">From your wardrobe</p>
           ) : (
             <>
-              <p className="mt-2 text-sm text-[#6d6257]">Style inspiration</p>
-              <p className="mt-1 text-sm leading-6 text-[#6d6257]">
+              <p className="mt-2 text-sm text-[#6d6257] dark:text-[#cabdab]">Style inspiration</p>
+              <p className="mt-1 text-sm leading-6 text-[#6d6257] dark:text-[#cabdab]">
                 A look to explore your preferences. These pieces are not all part of your confirmed wardrobe.
               </p>
             </>
           )}
-          {currentOutfit.provenance && (
-            <details className="mt-3 text-xs text-[#6d6257]">
-              <summary className="cursor-pointer">Generation: {currentOutfit.provenance.source.replaceAll('_',' ')}{currentOutfit.provenance.model ? ` · ${currentOutfit.provenance.model}` : ''}</summary>
-              <ul className="mt-2 space-y-1">{currentOutfit.provenance.attempts.map((a,i)=><li key={i}>{a.provider} · {a.model} · {a.outcome} · {a.latencyMs} ms</li>)}</ul>
-            </details>
-          )}
+
         </header>
 
         <AnimatePresence mode="wait">
@@ -293,8 +288,8 @@ export default function DailyOutfitScreen({
                           isSaved
                             ? 'border-[#596c5e] bg-[#596c5e]/10 text-[#596c5e]'
                             : isUnknown
-                              ? 'border-[#d8cec2] border-dashed bg-[#fffdfa] text-[#6d6257] hover:border-[#1d1b18] hover:text-[#1d1b18]'
-                              : 'border-[#d8cec2] bg-[#fffdfa] text-[#6d6257] hover:border-[#1d1b18] hover:text-[#1d1b18]'
+                              ? 'border-[#d8cec2] border-dashed bg-[#fffdfa] text-[#6d6257] dark:text-[#cabdab] hover:border-[#1d1b18] hover:text-[#1d1b18]'
+                              : 'border-[#d8cec2] bg-[#fffdfa] text-[#6d6257] dark:text-[#cabdab] hover:border-[#1d1b18] hover:text-[#1d1b18]'
                         }`}
                       >
                         <Bookmark className={`size-5 ${isSaved ? 'fill-current' : ''}`} />
@@ -317,14 +312,14 @@ export default function DailyOutfitScreen({
                         variant="ghost"
                         onClick={() => handleInteraction('not_today')}
                         disabled={interactionIsPending || currentInteraction !== null}
-                        className="h-10 rounded-full px-5 text-sm font-normal text-[#6d6257] hover:bg-[#ebe3d8]/60 hover:text-[#1d1b18]"
+                        className="h-10 rounded-full px-5 text-sm font-normal text-[#6d6257] dark:text-[#cabdab] hover:bg-[#ebe3d8]/60 hover:text-[#1d1b18]"
                       >
                         Not today
                       </Button>
                     </div>
 
                     {currentInteraction === 'not_today' && (
-                      <p role="status" className="mt-2 text-center text-sm leading-6 text-[#6d6257]">
+                      <p role="status" className="mt-2 text-center text-sm leading-6 text-[#6d6257] dark:text-[#cabdab]">
                         Got it — we&apos;ll treat this as a today decision, not a style dislike.
                       </p>
                     )}
@@ -339,7 +334,7 @@ export default function DailyOutfitScreen({
                     <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#d8cec2] bg-[#fffdfa] p-4">
                       <div className="min-w-0 pr-2">
                         <p className="text-sm font-medium text-[#1d1b18]">Style inspiration</p>
-                        <p className="mt-1 text-xs leading-5 text-[#6d6257]">
+                        <p className="mt-1 text-xs leading-5 text-[#6d6257] dark:text-[#cabdab]">
                           These pieces are not all part of your confirmed wardrobe.
                         </p>
                       </div>
@@ -357,8 +352,8 @@ export default function DailyOutfitScreen({
                           isSaved
                             ? 'border-[#596c5e] bg-[#596c5e]/10 text-[#596c5e]'
                             : isUnknown
-                              ? 'border-[#d8cec2] border-dashed bg-[#fffdfa] text-[#6d6257] hover:border-[#1d1b18] hover:text-[#1d1b18]'
-                              : 'border-[#d8cec2] bg-[#fffdfa] text-[#6d6257] hover:border-[#1d1b18] hover:text-[#1d1b18]'
+                              ? 'border-[#d8cec2] border-dashed bg-[#fffdfa] text-[#6d6257] dark:text-[#cabdab] hover:border-[#1d1b18] hover:text-[#1d1b18]'
+                              : 'border-[#d8cec2] bg-[#fffdfa] text-[#6d6257] dark:text-[#cabdab] hover:border-[#1d1b18] hover:text-[#1d1b18]'
                         }`}
                       >
                         <Bookmark className={`size-5 ${isSaved ? 'fill-current' : ''}`} />
@@ -370,11 +365,11 @@ export default function DailyOutfitScreen({
               </OutfitCanvas>
 
               <details className="mt-7 border-t border-[#d8cec2] pt-5">
-                <summary className="min-h-11 cursor-pointer text-sm font-medium text-[#6d6257] transition-colors hover:text-[#1d1b18]">
+                <summary className="min-h-11 cursor-pointer text-sm font-medium text-[#6d6257] dark:text-[#cabdab] transition-colors hover:text-[#1d1b18]">
                   Help improve your recommendations
                 </summary>
                 <div className="mt-4">
-                  <p className="mb-3 text-sm text-[#6d6257]">Do you like this style?</p>
+                  <p className="mb-3 text-sm text-[#6d6257] dark:text-[#cabdab]">Do you like this style?</p>
                   <div className="flex gap-3">
                     <Button
                       type="button"
@@ -421,7 +416,7 @@ export default function DailyOutfitScreen({
                 aria-hidden="true"
                 className="size-6 animate-spin rounded-full border-2 border-[#d8cec2] border-t-[#6d6257]"
               />
-              <p className="text-sm text-[#6d6257]">Finding another outfit…</p>
+              <p className="text-sm text-[#6d6257] dark:text-[#cabdab]">Finding another outfit…</p>
             </motion.section>
           ) : (
             <motion.section
@@ -431,10 +426,10 @@ export default function DailyOutfitScreen({
               className="flex min-h-[55vh] flex-col items-center justify-center rounded-3xl bg-[#ebe3d8] px-7 text-center"
             >
               <h2 className="text-2xl font-medium">You’re all caught up</h2>
-              <p className="mt-4 max-w-sm text-sm leading-6 text-[#6d6257]">
+              <p className="mt-4 max-w-sm text-sm leading-6 text-[#6d6257] dark:text-[#cabdab]">
                 Your preferences help shape future recommendations.
               </p>
-              {pendingMessage && <p role="status" className="mt-5 text-sm text-[#6d6257]">{pendingMessage}</p>}
+              {pendingMessage && <p role="status" className="mt-5 text-sm text-[#6d6257] dark:text-[#cabdab]">{pendingMessage}</p>}
             </motion.section>
           )}
         </AnimatePresence>

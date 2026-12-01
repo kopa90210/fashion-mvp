@@ -5,6 +5,7 @@ import { beginDecision, reserveAttempt, finishAttempt, finishDecision, type Deci
 export type Adapter = { provider: Provider; model: string; generate: (signal: AbortSignal, capture: (usage: Omit<Usage,'latency'>) => void) => Promise<unknown> }
 export async function decidePersisted<T>(options: {
   key: DecisionKey; fingerprint: string; catalogExpiresAt?: string; primary: Adapter | null; secondary: Adapter | null
+  retryTransientPrimary?: boolean
   validate: (value: unknown) => T | null; fallback: () => T | null
 }): Promise<Decision<T> | null> {
   const claim = options.catalogExpiresAt ? await beginDecision(options.key, options.fingerprint, options.catalogExpiresAt) : await beginDecision(options.key, options.fingerprint)
@@ -46,7 +47,7 @@ export async function decidePersisted<T>(options: {
       },
     }
   }
-  const decision=await decide({primary:wrap(options.primary,1),secondary:wrap(options.secondary,2),validate:options.validate,fallback:options.fallback})
+  const decision=await decide({primary:wrap(options.primary,1),secondary:wrap(options.secondary,2),transientRetry:options.retryTransientPrimary&&!options.secondary?wrap(options.primary,2):null,validate:options.validate,fallback:options.fallback})
   const source=await finishDecision(options.key,token,decision.value)
   if(source!==decision.provenance.source) throw new Error('AI provenance mismatch')
   return decision

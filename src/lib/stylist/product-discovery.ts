@@ -7,7 +7,17 @@ import { adultLead } from './fashion-quality'
 export const pilotRetailerHosts = ['www.defacto.com.eg','www.lcwaikiki.eg'] as const
 const hosts = pilotRetailerHosts
 export type RetailerLead = { title:string; url:string; retailer:string }
-export type Discovery = { status:'ok'|'unavailable'|'disabled'; leads:RetailerLead[] }
+export type RetailerVerification =
+ | { state: 'discovered' }
+ | { state: 'verified_available' | 'unavailable' | 'unknown_availability' | 'stale_verification'; checkedAt: string }
+export type Discovery = { status:'ok'|'unavailable'|'disabled'; leads:(RetailerLead & { verification?: RetailerVerification })[] }
+export function currentRetailerVerification(verification: RetailerVerification | undefined, now = Date.now()): RetailerVerification {
+ if (!verification || verification.state === 'discovered') return { state: 'discovered' }
+ const age = now - Date.parse(verification.checkedAt)
+ return !Number.isFinite(age) || age < 0 || age > 48 * 60 * 60 * 1000
+  ? { ...verification, state: 'stale_verification' }
+  : verification
+}
 const categories = {base_layer:'shirts tops',bottom:'trousers chinos',one_piece:'dresses jumpsuits',footwear:'shoes',outerwear:'jackets coats'} as const
 export function discoveryQuery(intent:Intent,collection:Collection,criteria?:PurchaseCriteria|null):string {
  const safe=intent.role&&criteria?validateCriteria(criteria,intent.role):null

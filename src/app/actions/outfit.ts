@@ -14,12 +14,10 @@ import { readQuizSignals, type QuizSignals, type StyleVector } from '@/src/lib/q
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { normalizeWardrobeItem } from '@/src/lib/wardrobe/normalize'
 import { generateMeteredDaily } from '@/src/lib/outfit/metered-daily'
-import type { Provenance } from '@/src/lib/ai/orchestrator'
 import type { GeneratedDailyOutfit } from '@/src/lib/outfit/ai-service'
 import { signedOwnedPrivateUrl } from '@/src/lib/media/private-media'
 
 export type DailyOutfit = Outfit & {
-  provenance?: Provenance
   id: string
   vector: StyleVector
   reasons: string[]
@@ -626,7 +624,8 @@ export async function getDailyOutfit(): Promise<DailyOutfit | null> {
     const pool = new Map(items.map(i => [i.id,i]))
     const selected = decision.value.item_ids.map(id => pool.get(id)!)
     const outfit = { items: selected, score: scoreOutfit(selected,dna,signals) }
-    return { ...outfit,id:decision.outfitId,vector:dna,reasons:decision.value.reasoning,provenance:decision.provenance }
+    console.info(JSON.stringify({ event: 'outfit.daily_generation', provenance: decision.provenance }))
+    return { ...outfit,id:decision.outfitId,vector:dna,reasons:decision.value.reasoning }
   }
 
   if (legacyDailyEnabled) {

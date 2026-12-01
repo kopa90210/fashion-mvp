@@ -149,7 +149,7 @@ test('private beta through two isolated accounts', async t => {
         const response = await request('/api/stylist', { ...current, method: 'POST', body: shopperBody(view, collection) })
         check(response.ok && response.headers.get('cache-control')?.includes('no-store'), 'Shopper response failed or was cacheable.')
         const result = await response.json()
-        check(result.source === 'rules' && result.status === 'restyle' && !result.suggestion && !result.discovery &&
+        check(!('provenance' in result) && !('source' in result) && result.status === 'restyle' && !result.suggestion && !result.discovery &&
           Array.isArray(result.looks), 'Expected a provider-disabled owned look.')
         const pieces = result.looks.flatMap(look => look.pieces)
         check(pieces.some(piece => piece.name === current.account.MARKER) &&
@@ -161,7 +161,7 @@ test('private beta through two isolated accounts', async t => {
       })
       check(shopping.ok, 'The explicit shopping request failed in staging QA.')
       const result = await shopping.json()
-      check(result.source === 'rules' && result.status === 'no-match' && !result.suggestion && !result.discovery,
+      check(!('provenance' in result) && !('source' in result) && result.status === 'no-match' && !result.suggestion && !result.discovery,
         'Explicit shopping must not return a catalog product or live discovery in staging QA.')
     }
   })

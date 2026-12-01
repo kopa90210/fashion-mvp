@@ -5,7 +5,7 @@ import { attributeOverlap,suitableOutfit } from './fashion-quality'
 import { gaps, type Collection, type Intent } from './intent'
 
 export type StylistContext = { items: WardrobeItem[]; dna: StyleVector; signals: QuizSignals | null }
-export type Look = { origin?: 'ai_selected' | 'deterministic'; pieces: { name: string; owned: boolean }[] }
+export type Look = { origin?: 'ai_selected' | 'deterministic'; pieces: { name: string; owned: boolean; itemId?: string; imageUrl?: string }[] }
 export type Result = {
   status: 'restyle' | 'shop' | 'clarify' | 'no-match' | 'empty'
   looks: Look[]
@@ -19,7 +19,7 @@ export type Result = {
   clarification?: 'category' | 'budget' | 'intent'
 }
 const look = (o: Outfit, candidate?: string): Look => ({
-  pieces: o.items.map((p) => ({ name: p.display_name, owned: p.id !== candidate })),
+  pieces: o.items.map((p) => ({ name: p.display_name, owned: p.id !== candidate, ...(p.id !== candidate ? { itemId: p.id } : {}) })),
 })
 const nameKey = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 // Conservative lexical overlap, not an inference of visual equivalence.
@@ -37,6 +37,21 @@ export function redundancyPenalty(items: WardrobeItem[], product: Product): numb
   return max
 }
 const core = new Set(['base_layer', 'bottom', 'one_piece', 'footwear'])
+
+export function uniqueOwnedLooks<T>(looks: T[], pieces: (look: T) => WardrobeItem[]): T[] {
+  const full = new Set<string>()
+  const cores = new Set<string>()
+  return looks.filter(look => {
+    const items = pieces(look)
+    if (!isValidOutfitStructure(items) || !suitableOutfit(items)) return false
+    const signature = JSON.stringify(items.map(item => item.id).sort())
+    const coreSignature = JSON.stringify(items.filter(item => core.has(item.layer_role)).map(item => item.id).sort())
+    if (full.has(signature) || cores.has(coreSignature)) return false
+    full.add(signature)
+    cores.add(coreSignature)
+    return true
+  })
+}
 
 // Exact count of new canonical core combinations, excluding optional accessories.
 // An outerwear addition creates one new layered variant per existing core.
@@ -106,10 +121,10 @@ export function recommendations(ctx: StylistContext, catalog: Product[], intent:
       !Number.isFinite(i.formality_score) || (i.formality_score >= range[0] && i.formality_score <= range[1])),
     signals: ctx.signals ? { ...ctx.signals, primaryOccasion: occasion[intent.occasion] } : null,
   }
-  const looks = recommendOutfits(effective.items, effective.dna, { topN: 4, signals: effective.signals })
-    .filter(o => suitableOutfit(o.items)&&isValidOutfitStructure(o.items))
-    .filter((o,index,all)=>all.findIndex(other=>other.items.map(i=>i.id).sort().join('|')===o.items.map(i=>i.id).sort().join('|'))===index)
-    .map((o) => look(o))
+  const looks = uniqueOwnedLooks(
+    recommendOutfits(effective.items, effective.dna, { topN: 12, signals: effective.signals }),
+    o => o.items,
+  ).slice(0, 4).map(o => look(o))
   if (!daily && intent.mode === 'clarify') return { status: 'clarify', looks: [], clarification: 'intent' }
   if (!daily && intent.mode === 'restyle') return { status: looks.length ? 'restyle' : 'no-match', looks }
   if (!daily && !intent.role) return { status: 'clarify', looks, clarification: 'category' }

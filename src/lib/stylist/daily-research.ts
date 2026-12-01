@@ -16,7 +16,7 @@ function canonical(v:unknown):unknown {
 }
 export function researchFingerprint(context:StylistContext,collection:Collection,budget:number|null,sizes:ShoppingSizes,catalog:Product[],live:boolean):string {
  const items=[...context.items].sort((a,b)=>a.id.localeCompare(b.id))
- return createHash('sha256').update(JSON.stringify(canonical(['research-v1',new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),items,context.dna,context.signals,collection,budget,sizes,catalog,live,String(pilotFeatureEnabled('ENABLE_METERED_SHOPPER_AI')),String(pilotFeatureEnabled('ENABLE_METERED_STYLIST_AI'))]))).digest('hex')
+ return createHash('sha256').update(JSON.stringify(canonical(['research-v2-wardrobe-looks',new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),items,context.dna,context.signals,collection,budget,sizes,catalog,live,String(pilotFeatureEnabled('ENABLE_METERED_SHOPPER_AI')),String(pilotFeatureEnabled('ENABLE_METERED_STYLIST_AI'))]))).digest('hex')
 }
 function client(){
  if(!preferencesEnabled())throw new Error('Research cache disabled')

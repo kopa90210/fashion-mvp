@@ -1,3 +1,4 @@
+import { TransientProviderError } from './orchestrator'
 import { describe, expect, it, vi } from 'vitest'
 import { decide, type Candidate } from './orchestrator'
 
@@ -60,5 +61,30 @@ describe('AI provider cascade', () => {
     const result = await decide({ primary: null, secondary: null, validate, fallback: () => null })
     expect(result.value).toBeNull()
     expect(result.provenance.source).toBe('UNAVAILABLE')
+  })
+})
+
+describe('metered transient retry', () => {
+  const validate = (value: unknown) => typeof value === 'string' ? value : null
+  it('uses a second reserved slot for a transient error', async () => {
+    const reserve = vi.fn(async () => true)
+    const complete = vi.fn()
+    const generate = vi.fn().mockRejectedValueOnce(new TransientProviderError()).mockResolvedValueOnce('recovered')
+    const candidate = { provider: 'groq' as const, model: 'test', reserve, generate, complete }
+    const decision = await decide({primary:candidate,secondary:null,transientRetry:candidate,validate,fallback:()=>null})
+    expect(decision.value).toBe('recovered')
+    expect(decision.provenance.attempts.map(a => a.outcome)).toEqual(['provider_error','accepted'])
+    expect(reserve).toHaveBeenCalledTimes(2)
+    expect(complete).toHaveBeenCalledTimes(2)
+  })
+  it.each([new Error('configuration'), null])('keeps fallback without retry on non-transient output %s', async failure => {
+    const reserve = vi.fn(async () => true)
+    const candidate = { provider: 'groq' as const, model: 'test', reserve, generate: async () => {
+      if (failure) throw failure
+      return null
+    } }
+    const decision = await decide({primary:candidate,secondary:null,transientRetry:candidate,validate,fallback:()=> 'fallback'})
+    expect(decision.value).toBe('fallback')
+    expect(reserve).toHaveBeenCalledTimes(1)
   })
 })

@@ -105,7 +105,11 @@ describe('PieceSelectionScreen with Category Tabs', () => {
     expect(html).toContain('selected in tops (4 total)')
 
     // Hand tray displays selected tops in current step
-    expect(html).toContain('I own something similar')
+    expect(html).toContain('aria-label="Remove White Tee from selected pieces"')
+    expect(html).toContain('src="/top1.jpg"')
+    expect(html).not.toContain('I own something similar')
+
+    expect(html).toContain('aria-label="Remove Silk Blouse from selected pieces"')
 
     // Bottom navigation accurately sums all categories
     expect(html).toContain('4 total')
@@ -159,7 +163,9 @@ describe('Direct One-Tap Piece Selection Flow', () => {
     // Since both loaded tops ('top-1' and 'top-2') are selected, the rail shows the empty-in-hand notice
     expect(html).toContain('All shown pieces are selected or already in your wardrobe.')
     // Hand tray displays the selected pieces
-    expect(html).toContain('I own something similar')
+    expect(html).toContain('aria-label="Remove White Tee from selected pieces"')
+    expect(html).toContain('src="/top1.jpg"')
+    expect(html).not.toContain('I own something similar')
     // No preview dialog modal
     expect(html).not.toContain('Have something similar?')
     expect(html).not.toContain('role="dialog"')
@@ -187,7 +193,9 @@ describe('Direct One-Tap Piece Selection Flow', () => {
     // Selected piece 'top-1' does NOT appear in the rail as a selectable piece
     expect(html).not.toContain('aria-label="Select White Tee"')
     // Selected piece 'top-1' is in the hand tray
-    expect(html).toContain('I own something similar')
+    expect(html).toContain('aria-label="Remove White Tee from selected pieces"')
+    expect(html).toContain('src="/top1.jpg"')
+    expect(html).not.toContain('I own something similar')
     expect(html).toContain('White Tee')
   })
 

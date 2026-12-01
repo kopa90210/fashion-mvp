@@ -3,7 +3,7 @@ import { qaModeEnabled } from '@/src/lib/config/pilot'
 import {createHash} from 'node:crypto'
 import {readCatalog,type Product} from './catalog'
 import {adultLead} from './fashion-quality'
-import {normalizeLeads,type RetailerLead} from './product-discovery'
+import {normalizeLeads,type RetailerLead,type RetailerVerification} from './product-discovery'
 import type {Collection,Intent} from './intent'
 
 type Obj=Record<string,unknown>
@@ -29,7 +29,12 @@ export function productFromHtml(html:string,lead:RetailerLead,intent:Intent,coll
  const female=/\b(female|women|woman|women's|womens)\b/i.test(evidence)
  if(collection==='masculine'?(!male||female):(!female||male)){reject('collection_evidence');return null}
  const offers=Array.isArray(p.offers)?p.offers:[p.offers]
- const eligible=offers.filter(object).filter(o=>o['@type']==='Offer'&&o.priceCurrency==='EGP'&&o.availability==='https://schema.org/InStock'&&o.url===lead.url)
+ const exact=offers.filter(object).filter(o=>o['@type']==='Offer'&&o.url===lead.url)
+ const unavailable=new Set(['https://schema.org/OutOfStock','https://schema.org/SoldOut','https://schema.org/Discontinued'])
+ if(exact.length&&exact.every(o=>typeof o.availability==='string'&&unavailable.has(o.availability))){
+  reject('confirmed_unavailable');return null
+ }
+ const eligible=exact.filter(o=>o.priceCurrency==='EGP'&&o.availability==='https://schema.org/InStock')
  const prices=eligible.map(o=>typeof o.price==='number'?o.price:typeof o.price==='string'&&/^\d+(\.\d{1,2})?$/.test(o.price)?Number(o.price):NaN)
  if(!prices.length){reject('missing_exact_egp_instock_offer');return null}
  if(prices.some(v=>!Number.isFinite(v)||v<=0)||new Set(prices).size!==1){reject('ambiguous_price');return null}
@@ -46,12 +51,23 @@ export function productFromHtml(html:string,lead:RetailerLead,intent:Intent,coll
    if(allowed&&u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&/\.(?:jpg|jpeg|png|webp)$/i.test(u.pathname))imageUrl=u.href
   }catch{/* no image is better than an untrusted URL */}
  }
- return {...result,liveVerified:true,...(imageUrl?{imageUrl}:{})}
+ const material=typeof p.material==='string'&&/^[\p{L}\p{N} %,/().-]{1,80}$/u.test(p.material.trim())?p.material.trim():undefined
+ return {...result,liveVerified:true,...(imageUrl?{imageUrl}:{}),...(material?{material}:{})}
 }
-export async function verifyRetailerProducts(leads:RetailerLead[],intent:Intent,collection:Collection,fetcher:typeof fetch=fetch):Promise<Product[]>{
- if (qaModeEnabled()) return []
- const verified=await Promise.all(leads.slice(0,3).map(async lead=>{
-  const reject=(reason:string)=>console.info(JSON.stringify({event:'stylist.retailer_rejected',retailer:lead.retailer,reason}))
+export async function verifyRetailerOffers(leads:RetailerLead[],intent:Intent,collection:Collection,fetcher:typeof fetch=fetch){
+ const evidence = await Promise.all(leads.map(async (lead,index) => {
+  if (qaModeEnabled() || index >= 3) return { lead, product: null, verification: { state: 'discovered' } satisfies RetailerVerification }
+  const checkedAt = new Date().toISOString()
+  let state: RetailerVerification['state'] = 'unknown_availability'
+  const reject = (reason: string) => {
+   if (reason === 'confirmed_unavailable') state = 'unavailable'
+   console.info(JSON.stringify({event:'stylist.retailer_rejected',retailer:lead.retailer,reason}))
+  }
+  const product = await inspect()
+  const verification: RetailerVerification = { state: product ? 'verified_available' : state, checkedAt }
+  return { lead, product, verification }
+
+  async function inspect(): Promise<Product | null> {
   if(!normalizeLeads({results:[lead]}).length){reject('invalid_url');return null}
   try{
    const response=await fetcher(lead.url,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(3500),headers:{Accept:'text/html'}})
@@ -61,6 +77,14 @@ export async function verifyRetailerProducts(leads:RetailerLead[],intent:Intent,
    try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1000000){await reader.cancel();reject('body_limit');return null}html+=decoder.decode(value,{stream:true})}html+=decoder.decode()}finally{reader.releaseLock()}
    return productFromHtml(html,lead,intent,collection,Date.now(),reject)
   }catch{reject('fetch_failed_or_redirect');return null}
+  }
  }))
- return verified.filter((p):p is Product=>p!==null)
+ return {
+  products: evidence.flatMap(({product}) => product ? [product] : []),
+  leads: evidence.map(({lead,verification}) => ({...lead,verification})),
+ }
+}
+
+export async function verifyRetailerProducts(leads:RetailerLead[],intent:Intent,collection:Collection,fetcher:typeof fetch=fetch):Promise<Product[]>{
+ return (await verifyRetailerOffers(leads,intent,collection,fetcher)).products
 }

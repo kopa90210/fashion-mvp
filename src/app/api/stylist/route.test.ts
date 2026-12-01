@@ -94,7 +94,7 @@ describe('staging QA shopper profile', () => {
       }))
       expect(response.status).toBe(200)
       const result = await response.json()
-      expect(result).toMatchObject({ source: 'rules', status: 'restyle' })
+      expect(result).toMatchObject({ status: 'restyle' })
       expect(result.looks.length).toBeGreaterThan(0)
       expect(result).not.toHaveProperty('suggestion')
       expect(result).not.toHaveProperty('discovery')
@@ -102,7 +102,7 @@ describe('staging QA shopper profile', () => {
     const shopping = await POST(request({
       view: 'ask', collection: 'masculine', question: 'Buy trousers under 1200 EGP', budget: 1200,
     }))
-    expect(await shopping.json()).toMatchObject({ source: 'rules', status: 'no-match' })
+    expect(await shopping.json()).toMatchObject({ status: 'no-match' })
 
     expect(calls.reserve.mock.calls).toEqual(Array.from({ length: 3 }, () => ['current-user', 'api_hourly']))
     expect(calls.begin).not.toHaveBeenCalled()
@@ -145,7 +145,7 @@ describe('stylist HTTP boundary', () => {
     expect(calls.reserve.mock.calls).toEqual([['current-user', 'api_hourly']])
     expect(calls.begin).toHaveBeenCalledWith('current-user', requestId, expect.stringMatching(/^[0-9a-f]{64}$/), 'gemini-3.1-flash-lite')
     expect(calls.classify).toHaveBeenCalledWith(question, expect.objectContaining({ key: 'test-only' }))
-    expect(await result.json()).toMatchObject({ status: 'restyle', source: 'rules' })
+    expect(await result.json()).toMatchObject({ status: 'restyle' })
   })
   it('does not send Daily Finds to Gemini and does not shop with a model-invented budget', async () => {
     const r = await POST(request({ view: 'daily', collection: 'masculine' }))
@@ -170,7 +170,7 @@ describe('stylist HTTP boundary', () => {
     calls.begin.mockResolvedValueOnce({ status: 'completed', intent: null })
     const r = await POST(request({ view: 'ask', collection: 'masculine', question: 'What can I wear?' }))
     expect(r.status).toBe(200)
-    expect(await r.json()).toMatchObject({ source: 'rules', status: 'restyle' })
+    expect(await r.json()).toMatchObject({ status: 'restyle' })
     expect(calls.reserve.mock.calls).toEqual([['current-user', 'api_hourly']])
     expect(calls.begin).toHaveBeenCalledWith('current-user', requestId, expect.stringMatching(/^[0-9a-f]{64}$/), 'gemini-3.1-flash-lite')
     expect(calls.classify).not.toHaveBeenCalled()
@@ -198,7 +198,10 @@ describe('stylist HTTP boundary', () => {
   it('does not retry or refund an ambiguous provider failure', async () => {
     calls.classify.mockResolvedValueOnce(null)
     const r = await POST(request({ view: 'ask', collection: 'masculine', question: 'What can I wear?' }))
-    expect(await r.json()).toMatchObject({ source: 'rules' })
+    const payload = await r.json()
+    expect(payload).not.toHaveProperty('source')
+    expect(payload).not.toHaveProperty('provenance')
+    expect(payload).not.toHaveProperty('shoppingTrace')
     expect(calls.classify).toHaveBeenCalledTimes(1)
     expect(calls.finish).toHaveBeenCalledWith('current-user', requestId, token, null, 'gemini-3.1-flash-lite', expect.objectContaining({ status: 'network_error' }))
     expect(calls.reserve.mock.calls).toEqual([['current-user', 'api_hourly']])

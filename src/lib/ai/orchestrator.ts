@@ -16,15 +16,18 @@ export type Candidate = {
   generate: (signal: AbortSignal) => Promise<unknown>
   complete?: (attempt: Attempt) => Promise<void>
 }
+export class TransientProviderError extends Error {}
+
 export type Decision<T> = { value: T | null; provenance: Provenance }
 
-/** No provider retries here. Adapters must honor abort and disable SDK retries.
+/** Adapters must honor abort and disable SDK retries.
  * Reservation ambiguity fails closed: never call a provider after a failed reservation.
  * Callers must persist/replay the decision under their feature-specific idempotency key.
  */
 export async function decide<T>(options: {
   primary: Candidate | null
   secondary: Candidate | null
+  transientRetry?: Candidate | null
   validate: (value: unknown) => T | null
   fallback: () => T | null
   timeoutMs?: number
@@ -36,7 +39,9 @@ export async function decide<T>(options: {
   const deadline = performance.now() + bound(options.totalTimeoutMs, 8000, 30000)
   const timeout = bound(options.timeoutMs, 3500, 15000)
   let invoked = false
-  for (const [index, candidate] of [options.primary, options.secondary].entries()) {
+  let retryable = false
+  for (const [index, candidate] of [options.primary, options.secondary ?? options.transientRetry].entries()) {
+    if (index === 1 && !options.secondary && !retryable) break
     if (!candidate) continue
     const start = performance.now()
     const remaining = Math.floor(deadline - start)
@@ -45,6 +50,7 @@ export async function decide<T>(options: {
     let timer: ReturnType<typeof setTimeout> | undefined
     let outcome: Attempt['outcome'] = 'provider_error'
     let accepted: T | null = null
+    let generationStarted = false
     try {
       const task = async () => {
         if (!await candidate.reserve(controller.signal)) {
@@ -53,6 +59,7 @@ export async function decide<T>(options: {
         }
         if (controller.signal.aborted) return null
         invoked = true
+        generationStarted = true
         const raw = await candidate.generate(controller.signal)
         if (controller.signal.aborted) return null
         const result = options.validate(raw)
@@ -67,12 +74,14 @@ export async function decide<T>(options: {
       ])
       if (controller.signal.aborted) outcome = 'timeout'
       accepted = !controller.signal.aborted ? result : null
-    } catch {
+    } catch (error) {
+      retryable = generationStarted && error instanceof TransientProviderError
       outcome = controller.signal.aborted ? 'timeout' : 'provider_error'
     } finally {
       if (timer !== undefined) clearTimeout(timer)
       controller.abort()
     }
+    retryable ||= generationStarted && outcome === 'timeout'
     const attempt: Attempt = { provider: candidate.provider, model: candidate.model, outcome, latencyMs: Math.max(0, Math.round(performance.now() - start)) }
     // Persist the outcome before advancing. An ambiguous ledger write must stop the cascade.
     await candidate.complete?.(attempt)

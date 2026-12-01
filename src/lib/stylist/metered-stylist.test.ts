@@ -2,7 +2,7 @@ import { describe,expect,it,vi } from 'vitest'
 vi.mock('server-only',()=>({}))
 vi.mock('@/src/lib/ai/persisted',()=>({decidePersisted:vi.fn()}))
 vi.mock('@/src/lib/ai/outfit-adapters',()=>({outfitAdapter:vi.fn(()=>null)}))
-import { eligibleStylistItems,validateStylistSelection,meteredStylist } from './metered-stylist'
+import { eligibleStylistItems,validateStylistSelection,meteredStylist,styleOwned } from './metered-stylist'
 import { decidePersisted } from '@/src/lib/ai/persisted'
 import type { WardrobeItem } from '@/src/lib/outfit/engine'
 const items:WardrobeItem[]=[
@@ -19,6 +19,35 @@ describe('metered stylist validation',()=>{
   expect(eligibleStylistItems([...items,items[0],{...items[0],id:'catalog:test'},{...items[1],id:'lounge',formality_score:0}],intent).map(i=>i.id)).toEqual(['pants','shoes','top'])
  })
  it('rejects malformed explanation',()=>expect(validateStylistSelection({...selected,reasoning:[123]},items)).toBeNull())
+ it('keeps an owned primary but drops reordered, invalid and layer-only alternatives', () => {
+  const coat: WardrobeItem = {...items[0], id: 'coat', layer_role: 'outerwear'}
+  const result = validateStylistSelection({...selected, alternatives: [
+   ['shoes','pants','top'], ['top','pants','foreign'], ['top','pants','shoes','coat'],
+  ]}, [...items, coat])
+  expect(result).toEqual({...selected, alternatives: []})
+ })
+ it('keeps a genuinely different core look', () => {
+  const secondTop = {...items[0], id: 'other-top'}
+  const alternative = ['shoes','pants','other-top']
+  expect(validateStylistSelection({...selected, alternatives: [alternative]}, [...items, secondTop])?.alternatives).toEqual([alternative])
+ })
+ it('skips provider selection when the wardrobe cannot form a complete look', async () => {
+  vi.mocked(decidePersisted).mockClear()
+  const result = await styleOwned({userId:'user',requestId:'req',question:'work',collection:'masculine',context:{items:items.slice(0,1),dna:{},signals:null},intent})
+  expect(result.result.looks).toEqual([])
+  expect(decidePersisted).not.toHaveBeenCalled()
+ })
+ it('returns one complete fallback from a small wardrobe without inventing ownership', async () => {
+  vi.mocked(decidePersisted).mockImplementationOnce(async options => ({
+   value: options.fallback(),
+   provenance: {source:'DETERMINISTIC_FALLBACK',provider:null,model:null,attempts:[]},
+  }))
+  const coat: WardrobeItem = {...items[0], id:'coat', layer_role:'outerwear'}
+  const result = await styleOwned({userId:'user',requestId:'req',question:'work',collection:'masculine',context:{items:[...items,coat],dna:{},signals:null},intent})
+  expect(result.result.looks).toHaveLength(1)
+  expect(result.result.looks[0].pieces.every(piece => piece.owned && [...items,coat].some(item => item.id === piece.itemId))).toBe(true)
+  expect(result.selection?.source).toBe('DETERMINISTIC_FALLBACK')
+ })
  it('returns distinct intent and selection provenance',async()=>{
   const primary={source:'PRIMARY_AI',provider:'gemini',model:'test',attempts:[]} as const
   const secondary={source:'SECONDARY_AI',provider:'gemini',model:'test',attempts:[]} as const

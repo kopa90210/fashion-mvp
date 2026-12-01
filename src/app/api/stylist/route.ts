@@ -12,7 +12,7 @@ import {preferencesEnabled,parseShoppingPreferences} from '@/src/lib/stylist/sho
 import {saveShoppingPreferences} from '@/src/lib/stylist/shopping-preferences-server'
 import { parseShoppingSizes,requestedSize } from '@/src/lib/stylist/shopping-sizes'
 import { discoveryGap } from '@/src/lib/stylist/discovery-gap'
-import { discoveryEnabled, discoverRetailerLeads,pilotRetailerHosts } from '@/src/lib/stylist/product-discovery'
+import { currentRetailerVerification, discoveryEnabled, discoverRetailerLeads,pilotRetailerHosts } from '@/src/lib/stylist/product-discovery'
 import {claimResearch,finishResearch,researchFingerprint} from '@/src/lib/stylist/daily-research'
 import { recommendations,type Result } from '@/src/lib/stylist/recommend'
 import { reserveStylistQuota, beginStylistAi, finishStylistAi } from '@/src/lib/stylist/quota'
@@ -58,12 +58,26 @@ export async function POST(request: Request) {
   const metrics = createStylistMetrics()
   let preferencesSaved:boolean|undefined
   let researchClaim:{userId:string;token:string}|null=null
+  let withWardrobeImages: Awaited<ReturnType<typeof loadStylistWardrobe>>['withWardrobeImages'] | undefined
   const respond = async (data: unknown, status: number, outcome: Outcome) => {
     if(researchClaim){
       const claim=researchClaim;researchClaim=null
       const result=status===200&&data&&typeof data==='object'&&'looks' in data?data as Result:null
       const saved=await finishResearch(claim.userId,claim.token,result).catch(()=>false)
       if(result)data={...result,researchCached:false,researchSaved:saved}
+    }
+    if (status === 200 && data && typeof data === 'object' && 'looks' in data) {
+      const result = data as Result
+      const { provenance, shoppingTrace, source, ...publicResult } = result
+      if (provenance || shoppingTrace) {
+        console.info(JSON.stringify({ event: 'stylist.generation', provenance, shoppingTrace, source }))
+      }
+      if (publicResult.discovery) {
+        publicResult.discovery = { ...publicResult.discovery, leads: publicResult.discovery.leads.map(lead => ({
+          ...lead, verification: currentRetailerVerification(lead.verification),
+        })) }
+      }
+      data = withWardrobeImages ? await withWardrobeImages(publicResult) : publicResult
     }
     metrics.finish(status, outcome)
     return json(status===200&&preferencesSaved!==undefined&&data&&typeof data==='object'?{...data,preferencesSaved}:data,status)
@@ -112,6 +126,7 @@ export async function POST(request: Request) {
     }
     metrics.stage('wardrobe')
     const context = await loadStylistWardrobe(supabase, user.id)
+    withWardrobeImages = context.withWardrobeImages
     const catalog = qa ? [] : readCatalog(process.env.STYLIST_CATALOG_JSON).filter(p=>pilotRetailerHosts.some(host=>host===new URL(p.url).hostname))
     if(!qa&&daily&&preferencesEnabled()&&context.items.length){
       const claim=await claimResearch(user.id,researchFingerprint(context,collection,budget,sizes,catalog,discoveryEnabled()))
@@ -137,7 +152,7 @@ export async function POST(request: Request) {
     }
     const liveEnabled=discoveryEnabled()
     const inferredGap=discoveryIntent.mode==='shop'&&discoveryIntent.role===null
-    let gapSource='DETERMINISTIC_ONLY'
+
     let criteria:PurchaseCriteria|null=null
     if(inferredGap){
       discoveryIntent.role=discoveryGap(context,discoveryIntent,collection)
@@ -145,8 +160,8 @@ export async function POST(request: Request) {
         const {meteredGap}=await import('@/src/lib/stylist/metered-gap')
         const gap=await meteredGap({userId:user.id,requestId,context,intent:{...discoveryIntent,role:null},collection,question})
         if(!gap)return respond({error:'Wardrobe analysis is still processing. Try again shortly.',code:'STYLIST_BUSY'},409,'busy')
-        discoveryIntent.role=gap.role;gapSource=gap.source;criteria=gap.criteria
-        console.info(JSON.stringify({event:'stylist.gap',source:gapSource,role:gap.role,hasCriteria:!!criteria}))
+        discoveryIntent.role=gap.role;criteria=gap.criteria
+        console.info(JSON.stringify({event:'stylist.gap',source:gap.source,role:gap.role,hasCriteria:!!criteria}))
         if(!gap.role){
           const owned=await ownedFallback()
           return respond({...owned,explanation:[/[\u0600-\u06ff]/.test(question)?'مفيش إضافة واضحة تستاهل الشراء دلوقتي بناءً على البيانات المتاحة.':'No worthwhile purchase category was identified from the available wardrobe evidence.']},200,'success')
@@ -156,7 +171,7 @@ export async function POST(request: Request) {
     const labels={base_layer:'tops',bottom:'trousers',one_piece:'dresses',footwear:'shoes',outerwear:'jackets'} as const
     const arabic=/[\u0600-\u06ff]/.test(question)
     const arLabels={base_layer:'قطع علوية',bottom:'بناطيل',one_piece:'فساتين',footwear:'أحذية',outerwear:'جاكيتات'} as const
-    const gapAdvice=inferredGap&&discoveryIntent.role ? [arabic?`هنبحث عن ${arLabels[discoveryIntent.role]} بناءً على عدد التركيبات الممكنة من هدومك. ده ترشيح مبدئي للفئة، مش تأكيد إنك محتاج تشتري.`:`Search priority: ${labels[discoveryIntent.role]}, based on ${gapSource==='PRIMARY_AI'?'AI wardrobe assessment and structural eligibility':'structural wardrobe opportunities'}. This is a category hypothesis, not proof that you need a purchase.`] : []
+    const gapAdvice=inferredGap&&discoveryIntent.role ? [arabic?`هنبحث عن ${arLabels[discoveryIntent.role]} بناءً على عدد التركيبات الممكنة من هدومك. ده ترشيح مبدئي للفئة، مش تأكيد إنك محتاج تشتري.`:`Search priority: ${labels[discoveryIntent.role]}, based on the outfits it could help you make with pieces you own. This is a category hypothesis, not proof that you need a purchase.`] : []
     const size=requestedSize(sizes,discoveryIntent.role)
     if(size)gapAdvice.push(arabic?`المقاس المطلوب: ${size}. لازم تتأكد من توفره عند المتجر.`:`Preferred size: ${size}. Availability in this size must be checked with the retailer.`)
     if(criteria){const terms=[criteria.color,criteria.material,criteria.subtype].filter(Boolean).join(' ');if(terms)gapAdvice.push(arabic?`مواصفات البحث المقترحة: ${terms}`:`Suggested search criteria: ${terms}.`)}
@@ -166,8 +181,9 @@ export async function POST(request: Request) {
       metrics.stage('provider')
       const allowed=await reserveStylistQuota(user.id,'gemini_daily')
       const discovery=allowed&&discoveryEnabled()?await discoverRetailerLeads(discoveryIntent,collection,fetch,criteria):{status:'unavailable' as const,leads:[]}
-      const {verifyRetailerProducts}=await import('@/src/lib/stylist/retailer-verification')
-      const verified=await verifyRetailerProducts(discovery.leads,discoveryIntent,collection)
+      const {verifyRetailerOffers}=await import('@/src/lib/stylist/retailer-verification')
+      const {products:verified,leads}=await verifyRetailerOffers(discovery.leads,discoveryIntent,collection)
+      Object.assign(discovery, {leads})
       console.info(JSON.stringify({event:'stylist.retailer_verification',discovered:discovery.leads.length,verified:verified.length}))
       if(verified.length){
         const {meteredShopper}=await import('@/src/lib/stylist/metered-shopper')
