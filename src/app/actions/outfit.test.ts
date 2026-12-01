@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { PILOT_BRANCH, STAGING_URL } from '@/src/lib/config/environment'
+import { PILOT_BRANCH, QA_PROJECT_ID, STAGING_URL } from '@/src/lib/config/environment'
 import { generateMeteredDaily } from '@/src/lib/outfit/metered-daily'
 
 vi.mock('server-only', () => ({}))
@@ -258,6 +258,29 @@ describe('getDailyOutfit', () => {
       p_source: 'engine',
       p_context_snapshot: { fallback_reason: 'metered_daily_unavailable' },
     })
+  })
+
+  it('uses the engine without reading cached AI outfits or enqueueing daily AI in staging QA', async () => {
+    vi.stubEnv('VERCEL_ENV', 'preview')
+    vi.stubEnv('VERCEL_GIT_COMMIT_REF', PILOT_BRANCH)
+    vi.stubEnv('VERCEL_PROJECT_ID', QA_PROJECT_ID)
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', STAGING_URL)
+    vi.stubEnv('STYLEGRAPH_QA_MODE', 'true')
+    vi.stubEnv('ENABLE_METERED_DAILY_AI', 'true')
+    vi.stubEnv('ENABLE_AI_DAILY_OUTFITS', 'true')
+    mockAuthenticatedUser()
+    mockTable('fashion_dna', { vector: DNA })
+    mockTable('users', { timezone: 'UTC' })
+    mockTable('outfits', [])
+    mockTable('user_wardrobe_items', [
+      { wardrobe_items: { id: 'dress', display_name: 'Dress', image_url: null, layer_role: 'one_piece', style_tags: {} } },
+      { wardrobe_items: { id: 'shoes', display_name: 'Shoes', image_url: null, layer_role: 'footwear', style_tags: {} } },
+    ])
+
+    expect(await getDailyOutfit()).toMatchObject({ id: 'saved', items: [{ id: 'dress' }, { id: 'shoes' }] })
+    expect(generateMeteredDaily).not.toHaveBeenCalled()
+    expect(mockSupabase.from).not.toHaveBeenCalledWith('onboarding_owned_selections')
+    expect(rpcCalls.map(call => call.name)).toEqual(['create_outfit_with_items'])
   })
 
   it('returns null when the user has fewer than 3 valid wardrobe items', async () => {

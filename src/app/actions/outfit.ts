@@ -1,7 +1,7 @@
 'use server'
 
 import { createClient } from '@/src/lib/supabase/server'
-import { pilotFeatureEnabled } from '@/src/lib/config/pilot'
+import { pilotFeatureEnabled, qaModeEnabled } from '@/src/lib/config/pilot'
 import {
   recommendOutfits,
   outfitKey,
@@ -604,6 +604,7 @@ export async function getDailyOutfit(): Promise<DailyOutfit | null> {
   const tData = performance.now() - t0
 
   const scheduledFor = localCalendarDate(timezone)
+  const legacyDailyEnabled = !qaModeEnabled() && process.env.ENABLE_AI_DAILY_OUTFITS === 'true'
 
   if (pilotFeatureEnabled('ENABLE_METERED_DAILY_AI')) {
     const candidates = recommendOutfits(items, dna, { topN: 10, signals })
@@ -628,7 +629,7 @@ export async function getDailyOutfit(): Promise<DailyOutfit | null> {
     return { ...outfit,id:decision.outfitId,vector:dna,reasons:decision.value.reasoning,provenance:decision.provenance }
   }
 
-  if (process.env.ENABLE_AI_DAILY_OUTFITS === 'true') {
+  if (legacyDailyEnabled) {
     const { data: selection } = await supabase.from('onboarding_owned_selections')
       .select('committed_at, version').eq('user_id', userId).maybeSingle()
     const storedOutfit = await getStoredDailyOutfit(
@@ -658,7 +659,7 @@ export async function getDailyOutfit(): Promise<DailyOutfit | null> {
   }
 
   let queuedJobId: string | null = null
-  if (process.env.ENABLE_AI_DAILY_OUTFITS === 'true') {
+  if (legacyDailyEnabled) {
     const { data: jobId, error: queueError } = await supabase.rpc('enqueue_daily_outfit_job')
     if (!queueError && typeof jobId === 'string') queuedJobId = jobId
     else console.warn('[outfit] daily AI enqueue failed; using engine')

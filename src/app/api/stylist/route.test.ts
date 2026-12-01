@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PILOT_BRANCH, QA_PROJECT_ID, STAGING_URL } from '@/src/lib/config/environment'
+import * as catalog from '@/src/lib/stylist/catalog'
 import type { WardrobeItem } from '@/src/lib/outfit/engine'
 
 vi.mock('server-only', () => ({}))
 
 const calls = vi.hoisted(() => ({
-  getUser: vi.fn(), loadWardrobe: vi.fn(), classify: vi.fn(), reserve: vi.fn(), begin: vi.fn(), finish: vi.fn(),
+  research: vi.fn(), getUser: vi.fn(), loadWardrobe: vi.fn(), classify: vi.fn(), reserve: vi.fn(), begin: vi.fn(), finish: vi.fn(),
 }))
 vi.mock('@/src/lib/supabase/server', () => ({
   createClient: vi.fn(async () => ({ auth: { getUser: calls.getUser } })),
@@ -14,7 +16,11 @@ vi.mock('@/src/lib/stylist/gemini', () => ({ classifyWithGemini: calls.classify 
 
 vi.mock('@/src/lib/stylist/quota', () => ({ reserveStylistQuota: calls.reserve, beginStylistAi: calls.begin, finishStylistAi: calls.finish }))
 
-import { POST } from './route'
+vi.mock('@/src/lib/stylist/daily-research', async (load) => ({
+  ...await load<typeof import('@/src/lib/stylist/daily-research')>(), claimResearch: calls.research,
+}))
+
+import { HEAD, POST } from './route'
 
 const piece = (name: string, layer_role: WardrobeItem['layer_role']) => ({
   id: name, display_name: name, layer_role, style_tags: {}, image_url: null,
@@ -41,7 +47,71 @@ beforeEach(() => {
     piece('Oxford', 'base_layer'), piece('Loafers', 'footwear'), piece('Jeans', 'bottom'),
   ], dna: {}, signals: null })
 })
-afterEach(() => vi.unstubAllEnvs())
+afterEach(() => {
+  vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('staging QA shopper profile', () => {
+  function stage() {
+    vi.stubEnv('VERCEL_ENV', 'preview')
+    vi.stubEnv('VERCEL_GIT_COMMIT_REF', PILOT_BRANCH)
+    vi.stubEnv('VERCEL_PROJECT_ID', QA_PROJECT_ID)
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', STAGING_URL)
+    vi.stubEnv('STYLEGRAPH_QA_MODE', 'true')
+    vi.stubEnv('ENABLE_METERED_STYLIST_AI', 'true')
+    vi.stubEnv('ENABLE_METERED_SHOPPER_AI', 'true')
+    vi.stubEnv('TAVILY_API_KEY', 'fixture')
+    vi.stubEnv('STYLIST_CATALOG_JSON', 'configured fixture')
+  }
+
+  it('exposes only an active staging profile and rejects QA-only POSTs before authentication elsewhere', async () => {
+    stage()
+    expect(HEAD().status).toBe(204)
+    expect(HEAD().headers.get('x-stylegraph-qa-mode')).toBe('true')
+    expect(HEAD().headers.get('cache-control')).toBe('private, no-store')
+
+    vi.stubEnv('VERCEL_ENV', 'production')
+    expect(HEAD().status).toBe(404)
+    expect(HEAD().headers.has('x-stylegraph-qa-mode')).toBe(false)
+    const post = request({ view: 'ask', collection: 'masculine', question: 'What can I wear?' })
+    post.headers.set('x-stylegraph-require-qa', 'true')
+    expect((await POST(post)).status).toBe(412)
+    expect(calls.getUser).not.toHaveBeenCalled()
+    expect(calls.classify).not.toHaveBeenCalled()
+  })
+
+  it('keeps owned looks and skips provider calls, catalog parsing and research replay', async () => {
+    stage()
+    const fetcher = vi.fn()
+    vi.stubGlobal('fetch', fetcher)
+    const readCatalog = vi.spyOn(catalog, 'readCatalog')
+
+    for (const view of ['ask', 'daily']) {
+      const response = await POST(request({
+        view, collection: 'masculine', question: 'What can I wear from my wardrobe?', budget: 1200,
+      }))
+      expect(response.status).toBe(200)
+      const result = await response.json()
+      expect(result).toMatchObject({ source: 'rules', status: 'restyle' })
+      expect(result.looks.length).toBeGreaterThan(0)
+      expect(result).not.toHaveProperty('suggestion')
+      expect(result).not.toHaveProperty('discovery')
+    }
+    const shopping = await POST(request({
+      view: 'ask', collection: 'masculine', question: 'Buy trousers under 1200 EGP', budget: 1200,
+    }))
+    expect(await shopping.json()).toMatchObject({ source: 'rules', status: 'no-match' })
+
+    expect(calls.reserve.mock.calls).toEqual(Array.from({ length: 3 }, () => ['current-user', 'api_hourly']))
+    expect(calls.begin).not.toHaveBeenCalled()
+    expect(calls.classify).not.toHaveBeenCalled()
+    expect(calls.research).not.toHaveBeenCalled()
+    expect(readCatalog).not.toHaveBeenCalled()
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+})
 
 describe('stylist HTTP boundary', () => {
   it('rejects signed-out, cross-origin, disabled, and oversized requests without calling Gemini', async () => {

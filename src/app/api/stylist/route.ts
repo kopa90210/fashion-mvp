@@ -1,7 +1,8 @@
 import { createStylistMetrics, type Outcome } from '@/src/lib/stylist/observability'
 import type { AiTelemetry } from '@/src/lib/stylist/telemetry'
 import { createHash } from 'node:crypto'
-import { pilotFeatureEnabled } from '@/src/lib/config/pilot'
+import { pilotFeatureEnabled, qaModeEnabled } from '@/src/lib/config/pilot'
+import { REQUIRE_QA_HEADER } from '@/src/lib/config/environment'
 import { createClient } from '@/src/lib/supabase/server'
 import { readCatalog } from '@/src/lib/stylist/catalog'
 import { classifyWithGemini } from '@/src/lib/stylist/gemini'
@@ -44,7 +45,16 @@ async function readInput(request: Request): Promise<Record<string, unknown> | nu
   }
 }
 
+export function HEAD() {
+  const available = qaModeEnabled() && process.env.ENABLE_STYLIST === 'true'
+  return new Response(null, {
+    status: available ? 204 : 404,
+    headers: { 'Cache-Control': 'private, no-store', ...(available ? { 'x-stylegraph-qa-mode': 'true' } : {}) },
+  })
+}
+
 export async function POST(request: Request) {
+  const qa = qaModeEnabled()
   const metrics = createStylistMetrics()
   let preferencesSaved:boolean|undefined
   let researchClaim:{userId:string;token:string}|null=null
@@ -59,6 +69,9 @@ export async function POST(request: Request) {
     return json(status===200&&preferencesSaved!==undefined&&data&&typeof data==='object'?{...data,preferencesSaved}:data,status)
   }
   try {
+  if (request.headers.get(REQUIRE_QA_HEADER) === 'true' && !qa) {
+    return respond({ error: 'The staging QA profile is inactive' }, 412, 'configuration_error')
+  }
   if (process.env.ENABLE_STYLIST !== 'true') return respond({ error: 'Stylist is not enabled' }, 404, 'disabled')
   const origin = request.headers.get('origin')
   const url = new URL(request.url)
@@ -99,8 +112,8 @@ export async function POST(request: Request) {
     }
     metrics.stage('wardrobe')
     const context = await loadStylistWardrobe(supabase, user.id)
-    const catalog = readCatalog(process.env.STYLIST_CATALOG_JSON).filter(p=>pilotRetailerHosts.some(host=>host===new URL(p.url).hostname))
-    if(daily&&preferencesEnabled()&&context.items.length){
+    const catalog = qa ? [] : readCatalog(process.env.STYLIST_CATALOG_JSON).filter(p=>pilotRetailerHosts.some(host=>host===new URL(p.url).hostname))
+    if(!qa&&daily&&preferencesEnabled()&&context.items.length){
       const claim=await claimResearch(user.id,researchFingerprint(context,collection,budget,sizes,catalog,discoveryEnabled()))
       if(claim.status==='busy')return respond({error:'Your daily research is already running or cooling down. Try again shortly.',code:'STYLIST_BUSY'},409,'busy')
       if(claim.status==='completed')return respond({...claim.result,researchCached:true,researchCheckedAt:claim.checkedAt},200,'success')
@@ -183,7 +196,7 @@ export async function POST(request: Request) {
       metrics.stage('recommendation')
       return respond(result, 200, 'success')
     }
-    const key = process.env.GEMINI_STYLIST_API_KEY
+    const key = qa ? undefined : process.env.GEMINI_STYLIST_API_KEY
     // Never send the wardrobe, Style DNA, item IDs, or product data to Gemini.
     let model: Intent | null = null
     metrics.aiPath(daily ? 'daily_rules' : !context.items.length ? 'empty_wardrobe' : !key ? 'missing_key' : 'not_evaluated')

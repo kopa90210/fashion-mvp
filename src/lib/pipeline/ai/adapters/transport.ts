@@ -1,3 +1,4 @@
+import { isQaMode } from '@/src/lib/config/environment';
 import { AIProviderError } from '../errors';
 
 export interface AIRequest {
@@ -28,6 +29,9 @@ export class HttpJsonTransport implements AIProviderTransport {
   }
 
   async generate(request: AIRequest): Promise<unknown> {
+    if (isQaMode(process.env)) {
+      throw new AIProviderError('External AI is disabled for staging QA', this.options.providerName, 'AI_PROVIDER_CONFIG_ERROR');
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.options.timeoutMs);
     try {

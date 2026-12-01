@@ -1,5 +1,8 @@
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
+import { headers } from 'next/headers'
+import { REQUIRE_QA_HEADER } from '@/src/lib/config/environment'
+import { qaModeEnabled } from '@/src/lib/config/pilot'
 import { createClient } from '@/src/lib/supabase/server'
 import { getDailyOutfit } from '@/src/app/actions/outfit'
 import {onboardingDestination} from '@/src/lib/auth/onboarding'
@@ -10,6 +13,7 @@ import DailyOutfitScreen from './DailyOutfitScreen'
 import { buttonVariants } from '@/components/ui/button'
 
 export default async function OutfitsPage() {
+  if ((await headers()).get(REQUIRE_QA_HEADER) === 'true' && !qaModeEnabled()) notFound()
   const supabase = await createClient()
   const { data, error } = await supabase.auth.getUser()
   if (error || !data?.user) redirect('/login')

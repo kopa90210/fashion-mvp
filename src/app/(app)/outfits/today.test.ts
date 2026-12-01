@@ -3,8 +3,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { DailyOutfit } from '@/src/app/actions/outfit'
 
+vi.mock('server-only', () => ({}))
+
 const mocks = vi.hoisted(() => ({
-  getUser: vi.fn(),
+  getUser: vi.fn(), requestHeaders: vi.fn(),
   feedback: vi.fn(), daily: vi.fn(), calibration: vi.fn(), owned: vi.fn(), dna: vi.fn(), save: vi.fn(), unsave: vi.fn(), isSaved: vi.fn(),
   worn: vi.fn(), notToday: vi.fn(),
   swapCandidates: vi.fn(), createSwap: vi.fn(),
@@ -22,7 +24,10 @@ vi.mock('@/src/app/actions/outfit-swaps', () => ({ getSwapCandidates: mocks.swap
 vi.mock('@/src/app/actions/wardrobe', () => ({ getUserWardrobeItems: mocks.owned }))
 vi.mock('@/src/app/actions/fashion-dna', () => ({ getFashionDnaSummary: mocks.dna }))
 vi.mock('@/src/app/actions/profile', () => ({ isOutfitSaved: mocks.isSaved, saveOutfitLook: mocks.save, unsaveOutfitLook: mocks.unsave }))
-vi.mock('next/navigation', () => ({ redirect: mocks.redirect, usePathname: () => '/outfits' }))
+vi.mock('next/headers', () => ({ headers: mocks.requestHeaders }))
+vi.mock('next/navigation', () => ({
+  redirect: mocks.redirect, notFound: () => { throw new Error('NOT_FOUND') }, usePathname: () => '/outfits',
+}))
 vi.mock('next/link', () => ({ default: ({ children, ...props }: React.ComponentProps<'a'>) => React.createElement('a', props, children) }))
 vi.mock('next/image', () => ({ default: ({ src, alt, className, unoptimized }: React.ComponentProps<'img'> & { unoptimized?: boolean }) => React.createElement('img', { src, alt, className, 'data-private-preview': unoptimized }) }))
 vi.mock('@/components/ui/button', () => ({
@@ -60,6 +65,7 @@ beforeEach(() => {
   mocks.getUser.mockResolvedValue({ data: { user: { id: 'test-user' } }, error: null })
   vi.clearAllMocks(); mocks.clicks.clear(); mocks.tasks.length = 0; mocks.effects.length = 0
   mocks.calibration.mockResolvedValue(false)
+  mocks.requestHeaders.mockResolvedValue(new Headers())
   mocks.daily.mockResolvedValue(outfit)
   mocks.owned.mockResolvedValue(ownedIds.map((id) => ({ id })))
   mocks.dna.mockResolvedValue({ signals: [], feedbackCount: 0 })
@@ -391,6 +397,13 @@ describe('Today presentation', () => {
 })
 
 describe('Today server orchestration after direct onboarding', () => {
+  it('refuses a QA-only request before daily generation if the profile is inactive', async () => {
+    mocks.requestHeaders.mockResolvedValueOnce(new Headers({ 'x-stylegraph-require-qa': 'true' }))
+    await expect(OutfitsPage()).rejects.toThrow('NOT_FOUND')
+    expect(mocks.getUser).not.toHaveBeenCalled()
+    expect(mocks.daily).not.toHaveBeenCalled()
+  })
+
   it('redirects signed-out visitors before querying wardrobe or generating outfits', async () => {
     mocks.getUser.mockResolvedValue({ data: { user: null }, error: null })
     await expect(OutfitsPage()).rejects.toThrow('REDIRECT:/login')

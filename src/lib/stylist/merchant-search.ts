@@ -1,10 +1,10 @@
 import 'server-only'
-import {isAuthorizedPilot} from '@/src/lib/config/environment'
+import {isAuthorizedPilot,isQaMode} from '@/src/lib/config/environment'
 import {fetchMerchantProducts,merchantHosts,type MerchantId} from './shopify-merchant'
 import type {Product} from './catalog'
 import type {Intent,Collection} from './intent'
 export function enabledMerchants(env:Readonly<Record<string,string|undefined>>=process.env):MerchantId[]{
- if(!isAuthorizedPilot(env))return []
+ if(isQaMode(env)||!isAuthorizedPilot(env))return []
  const approved=new Set((env.STYLIST_AUTHORIZED_MERCHANTS??'').split(',').map(s=>s.trim()))
  return (Object.keys(merchantHosts) as MerchantId[]).filter(id=>approved.has(id)&&!!env['STYLIST_SHOPIFY_'+id.toUpperCase()+'_TOKEN']).slice(0,2)
 }

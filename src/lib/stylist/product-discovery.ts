@@ -1,5 +1,5 @@
 import 'server-only'
-import {isAuthorizedPilot} from '@/src/lib/config/environment'
+import {isAuthorizedPilot,isQaMode} from '@/src/lib/config/environment'
 import type { Intent, Collection } from './intent'
 import {validateCriteria,type PurchaseCriteria} from './purchase-criteria'
 import { adultLead } from './fashion-quality'
@@ -32,7 +32,7 @@ export function normalizeLeads(raw:unknown, intent?:Intent, collection?:Collecti
  return [...found.values()].slice(0,5)
 }
 export function discoveryEnabled(env:Readonly<Record<string,string|undefined>>=process.env):boolean {
- return isAuthorizedPilot(env)&&!!env.TAVILY_API_KEY
+ return !isQaMode(env)&&isAuthorizedPilot(env)&&!!env.TAVILY_API_KEY
 }
 export async function discoverRetailerLeads(intent:Intent,collection:Collection,fetcher:typeof fetch=fetch,criteria?:PurchaseCriteria|null):Promise<Discovery>{
  if(!discoveryEnabled()||intent.mode!=='shop'||!intent.budget||intent.budget<1)return {status:'disabled',leads:[]}

@@ -102,6 +102,15 @@ export function isAuthorizedPilot(env: Environment): boolean {
   return env.VERCEL_ENV === 'preview' && env.VERCEL_GIT_COMMIT_REF === PILOT_BRANCH &&
     env.NEXT_PUBLIC_SUPABASE_URL === STAGING_URL
 }
+export const QA_PROJECT_ID = 'prj_AtSkskIHzE7isnziVxwT9Bsqrs5v'
+export const REQUIRE_QA_HEADER = 'x-stylegraph-require-qa'
+
+export function isQaMode(env: Environment, url = env.NEXT_PUBLIC_SUPABASE_URL): boolean {
+  return env.STYLEGRAPH_QA_MODE === 'true' && env.VERCEL_PROJECT_ID === QA_PROJECT_ID &&
+    (env.VERCEL_TARGET_ENV === undefined || env.VERCEL_TARGET_ENV === 'preview') &&
+    url === STAGING_URL && isAuthorizedPilot(env)
+}
+
 export function pilotFeatureEnabled(flag: PilotFeature, env: Environment): boolean {
-  return isAuthorizedPilot(env) && env[flag] === 'true'
+  return !isQaMode(env) && isAuthorizedPilot(env) && env[flag] === 'true'
 }

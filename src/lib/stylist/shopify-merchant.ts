@@ -1,5 +1,5 @@
 import 'server-only'
-import {isAuthorizedPilot} from '@/src/lib/config/environment'
+import {isAuthorizedPilot,isQaMode} from '@/src/lib/config/environment'
 import {createHash} from 'node:crypto'
 import {adultLead} from './fashion-quality'
 import type {Product} from './catalog'
@@ -35,7 +35,7 @@ export function normalizeMerchantProducts(raw:unknown,merchant:MerchantId,intent
 }
 /** Only explicitly authorized merchant integrations, on the isolated staging branch. */
 export async function fetchMerchantProducts(merchant:MerchantId,intent:Intent,collection:Collection,fetcher:typeof fetch=fetch):Promise<MerchantOffer[]>{
- if(!isAuthorizedPilot(process.env))return []
+ if(isQaMode(process.env)||!isAuthorizedPilot(process.env))return []
  const approved=(process.env.STYLIST_AUTHORIZED_MERCHANTS??'').split(',').map(s=>s.trim())
  if(!approved.includes(merchant)||!intent.role||!intent.budget||intent.budget<1)return []
  const token=process.env['STYLIST_SHOPIFY_'+merchant.toUpperCase()+'_TOKEN']

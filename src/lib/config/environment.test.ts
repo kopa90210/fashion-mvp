@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assertDatabaseIsolation, assertHostedPublicConfig, assertPublicConfig, assertPrivilegedConfig, pilotFeatureEnabled, PILOT_FEATURES, PILOT_BRANCH, PRODUCTION_URL, STAGING_URL } from './environment'
+import { assertDatabaseIsolation, assertHostedPublicConfig, assertPublicConfig, assertPrivilegedConfig, isQaMode, QA_PROJECT_ID, pilotFeatureEnabled, PILOT_FEATURES, PILOT_BRANCH, PRODUCTION_URL, STAGING_URL } from './environment'
 const preview = { VERCEL: '1', VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: PILOT_BRANCH, NEXT_PUBLIC_SUPABASE_URL: STAGING_URL }
 const production = { VERCEL: '1', VERCEL_ENV: 'production', NEXT_PUBLIC_SUPABASE_URL: PRODUCTION_URL }
 const jwt = (role: string, ref: string) => `eyJhbGciOiJub25lIn0.${btoa(JSON.stringify({role, ref})).replace(/=/g, '')}.fixture`
@@ -60,5 +60,34 @@ describe('R0-01C feature authorization', () => {
   it('keeps analysis and transformation independent', () => {
     expect(pilotFeatureEnabled('ENABLE_WARDROBE_INTELLIGENCE',{...preview,ENABLE_WARDROBE_INTELLIGENCE:'true'})).toBe(true)
     expect(pilotFeatureEnabled('ENABLE_STYLE_TRANSFORMATION',{...preview,ENABLE_WARDROBE_INTELLIGENCE:'true'})).toBe(false)
+  })
+})
+
+describe('staging-only QA mode', () => {
+  const qa = { ...preview, STYLEGRAPH_QA_MODE: 'true', VERCEL_PROJECT_ID: QA_PROJECT_ID, VERCEL_TARGET_ENV: 'preview' }
+
+  it('disables all metered pilot features on the official staging preview', () => {
+    expect(isQaMode(qa)).toBe(true)
+    for (const flag of PILOT_FEATURES) {
+      expect(pilotFeatureEnabled(flag, { ...qa, [flag]: 'true' })).toBe(false)
+      expect(pilotFeatureEnabled(flag, { ...qa, STYLEGRAPH_QA_MODE: 'false', [flag]: 'true' })).toBe(true)
+    }
+  })
+
+  it.each([
+    { VERCEL_ENV: 'production' },
+    { VERCEL_ENV: 'development' },
+    { VERCEL_TARGET_ENV: 'production' },
+    { VERCEL_GIT_COMMIT_REF: 'other' },
+    { NEXT_PUBLIC_SUPABASE_URL: PRODUCTION_URL },
+    { VERCEL_PROJECT_ID: 'other-project' },
+    { VERCEL_PROJECT_ID: undefined },
+    { STYLEGRAPH_QA_MODE: 'TRUE' },
+  ])('does not activate in an unauthorized environment: %j', overrides => {
+    expect(isQaMode({ ...qa, ...overrides })).toBe(false)
+  })
+
+  it('requires the bound database to match staging too', () => {
+    expect(isQaMode(qa, PRODUCTION_URL)).toBe(false)
   })
 })

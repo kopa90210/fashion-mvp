@@ -1,4 +1,5 @@
 import 'server-only'
+import { qaModeEnabled } from '@/src/lib/config/pilot'
 import {createHash} from 'node:crypto'
 import {readCatalog,type Product} from './catalog'
 import {adultLead} from './fashion-quality'
@@ -48,6 +49,7 @@ export function productFromHtml(html:string,lead:RetailerLead,intent:Intent,coll
  return {...result,liveVerified:true,...(imageUrl?{imageUrl}:{})}
 }
 export async function verifyRetailerProducts(leads:RetailerLead[],intent:Intent,collection:Collection,fetcher:typeof fetch=fetch):Promise<Product[]>{
+ if (qaModeEnabled()) return []
  const verified=await Promise.all(leads.slice(0,3).map(async lead=>{
   const reject=(reason:string)=>console.info(JSON.stringify({event:'stylist.retailer_rejected',retailer:lead.retailer,reason}))
   if(!normalizeLeads({results:[lead]}).length){reject('invalid_url');return null}

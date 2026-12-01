@@ -10,8 +10,7 @@ function check(condition, message) {
 }
 
 function config(env) {
-  check(env.BETA_E2E_AUTHORIZED === '1' && env.BETA_E2E_NO_PAID_PROFILE === '1',
-    'This suite requires an authorized two-account run against a verified provider-disabled Preview.')
+  check(env.BETA_E2E_AUTHORIZED === '1', 'This suite requires an authorized two-account run in staging.')
   check(env.BETA_E2E_APP_URL === preview && env.BETA_E2E_SUPABASE_URL === staging,
     'Use the official private-beta Preview and staging database origins.')
   const key = env.BETA_E2E_SUPABASE_PUBLIC_KEY
@@ -66,6 +65,7 @@ async function login(account) {
 
 function request(path, { cookie, method = 'GET', body } = {}) {
   const headers = new Headers({ 'x-vercel-protection-bypass': settings.bypass })
+  headers.set('x-stylegraph-require-qa', 'true')
   if (cookie) headers.set('cookie', cookie)
   if (body) {
     headers.set('content-type', 'application/json')
@@ -98,6 +98,9 @@ function shopperBody(view, collection) {
 }
 
 test('private beta through two isolated accounts', async t => {
+  const profile = await request('/api/stylist', { method: 'HEAD' })
+  check(profile.status === 204 && profile.headers.get('x-stylegraph-qa-mode') === 'true',
+    'The deployed Preview has not confirmed the staging QA profile. No account was used.')
   const [a, b] = await Promise.all(settings.accounts.map(login))
   check(a.userId !== b.userId, 'The credentials resolved to the same account.')
   const accounts = [[a, b, 'masculine'], [b, a, 'feminine']]
@@ -152,6 +155,14 @@ test('private beta through two isolated accounts', async t => {
         check(pieces.some(piece => piece.name === current.account.MARKER) &&
           pieces.every(piece => piece.owned === true && piece.name !== other.account.MARKER), 'Shopper returned incorrect wardrobe fixtures.')
       }
+      const shopping = await request('/api/stylist', {
+        ...current, method: 'POST',
+        body: { ...shopperBody('ask', collection), question: 'Buy trousers under 1000 EGP' },
+      })
+      check(shopping.ok, 'The explicit shopping request failed in staging QA.')
+      const result = await shopping.json()
+      check(result.source === 'rules' && result.status === 'no-match' && !result.suggestion && !result.discovery,
+        'Explicit shopping must not return a catalog product or live discovery in staging QA.')
     }
   })
 })

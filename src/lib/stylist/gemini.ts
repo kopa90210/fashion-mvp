@@ -1,3 +1,4 @@
+import { isQaMode } from '@/src/lib/config/environment'
 import { gaps, occasions, parseIntent, type Intent } from './intent'
 
 import { tokenCount, type AiTelemetry } from './telemetry'
@@ -17,6 +18,7 @@ export async function classifyWithGemini(
   question: string,
   options: { key: string; model: string; fetcher?: typeof fetch; onTelemetry?: (usage: AiTelemetry) => void },
 ): Promise<Intent | null> {
+  if (isQaMode(process.env)) return null
   const started = performance.now()
   const usage: AiTelemetry = { status: 'invalid_model', input: null, output: null, thought: null, latency: 0 }
   const signal = AbortSignal.timeout(5_000)
