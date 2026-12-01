@@ -1,4 +1,5 @@
 import 'server-only'
+import { assertHostedPublicConfig, assertPublicConfig } from '@/src/lib/config/environment'
 import { createClient as createSupabaseClient, type SupabaseClient } from '@supabase/supabase-js'
 import crypto from 'node:crypto'
 import sharp, { type Metadata } from 'sharp'
@@ -39,6 +40,8 @@ async function authenticatedStorage(
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   if (!url || !key) throw new Error('Supabase client configuration is unavailable')
+  assertHostedPublicConfig(process.env, { url, key })
+  assertPublicConfig(url, key)
 
   return createSupabaseClient(url, key, {
     auth: {

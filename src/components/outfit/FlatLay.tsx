@@ -1,13 +1,45 @@
 'use client'
 
-import { useState, type CSSProperties } from 'react'
+import { useState, type CSSProperties, type SyntheticEvent } from 'react'
 import Image from 'next/image'
 import { ImageOff } from 'lucide-react'
 import type { WardrobeItem } from '@/src/lib/outfit/engine'
 import type { OutfitCanvasVariant } from '@/src/components/outfit/OutfitCanvas'
 import { shouldBypassWardrobeImageOptimization } from '@/src/lib/media/image-policy'
+import { garmentImageBounds } from '@/src/lib/outfit/garment-image-bounds'
 import { composeOutfit } from '@/src/lib/outfit/composition'
 import { resolveCalibrationPilotImageUrl } from '@/src/lib/media/calibration-pilot'
+
+function trimTransparentPadding(image: HTMLImageElement): string | null {
+  const width = image.naturalWidth
+  const height = image.naturalHeight
+  if (!width || !height || width * height > 1_048_576) return null
+  const sample = document.createElement('canvas')
+  sample.width = width
+  sample.height = height
+  const context = sample.getContext('2d', { willReadFrequently: true })
+  if (!context) return null
+  try {
+    context.drawImage(image, 0, 0, sample.width, sample.height)
+    const { data } = context.getImageData(0, 0, sample.width, sample.height)
+    const bounds = garmentImageBounds(data, sample.width, sample.height)
+    if (!bounds) return null
+    const { left, top, right, bottom } = bounds
+    const cropWidth = right - left
+    const cropHeight = bottom - top
+    const crop = document.createElement('canvas')
+    const outputScale = Math.min(1, 768 / Math.max(cropWidth, cropHeight))
+    crop.width = Math.max(1, Math.round(cropWidth * outputScale))
+    crop.height = Math.max(1, Math.round(cropHeight * outputScale))
+    const output = crop.getContext('2d')
+    if (!output) return null
+    output.drawImage(image, left, top, cropWidth, cropHeight, 0, 0, crop.width, crop.height)
+    return crop.toDataURL('image/png')
+  } catch {
+    // Images without readable pixels still use their original object-contain display.
+    return null
+  }
+}
 
 function FlatLayGarment({
   item,
@@ -18,6 +50,8 @@ function FlatLayGarment({
   isThumbnail?: boolean
   calibration?: boolean
 }) {
+  const [trimmed, setTrimmed] = useState<string | null>(null)
+  const [trimFailed, setTrimFailed] = useState(false)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const rawUrl = item.image_url
   const imageUrl = calibration ? resolveCalibrationPilotImageUrl(rawUrl) : rawUrl
@@ -38,12 +72,19 @@ function FlatLayGarment({
 
   return (
     <Image
-      src={imageUrl}
+      src={trimmed ?? imageUrl}
       alt={item.display_name}
       fill
       unoptimized={shouldBypassWardrobeImageOptimization(imageUrl)}
       sizes={isThumbnail ? '160px' : '(min-width: 1024px) 16rem, (min-width: 640px) 28vw, 42vw'}
-      onError={() => setFailedUrl(imageUrl)}
+      onLoad={isThumbnail || calibration || trimmed || trimFailed ? undefined : (event: SyntheticEvent<HTMLImageElement>) => {
+        const crop = trimTransparentPadding(event.currentTarget)
+        if (crop) setTrimmed(crop)
+      }}
+      onError={() => {
+        if (trimmed) { setTrimFailed(true); setTrimmed(null) }
+        else setFailedUrl(imageUrl)
+      }}
       className="object-contain"
     />
   )

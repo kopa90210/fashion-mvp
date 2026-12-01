@@ -1,15 +1,18 @@
 from __future__ import annotations
 
+from hashlib import sha256
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from PIL import Image
 
 import scripts.bootstrap_curated_catalog as bootstrap
+from curated_pipeline.cache import DatasetLayout, build_manifest, write_cache
 from scripts.bootstrap_curated_catalog import (
     BootstrapError,
     CatalogCandidate,
-    DEFAULT_DATASET_ROOT,
     deterministic_item_id,
     deterministic_source_identity,
     import_candidates,
@@ -179,10 +182,46 @@ def test_onboarding_coverage_supports_separates_or_one_piece() -> None:
     assert not onboarding_coverage({"footwear": 2, "top": 2})["eligible"]
 
 
-def test_repository_canonical_dataset_is_valid_and_onboarding_eligible() -> None:
-    inventory = inventory_dataset(DEFAULT_DATASET_ROOT)
+@pytest.fixture
+def curated_snapshot(tmp_path: Path) -> Path:
+    """Reproduce a 25-item bootstrap snapshot with synthetic, unique PNGs."""
+    layout = DatasetLayout(tmp_path)
+    groups = (
+        ("bottom", "bottom", "trousers", 9),
+        ("footwear", "footwear", "sneakers", 7),
+        ("outerwear", "outerwear", "jacket", 5),
+        ("top", "base_layer", "shirt", 4),
+    )
+
+    for group, (category, role, subcategory, count) in enumerate(groups, start=1):
+        for index in range(1, count + 1):
+            source = Path("feminine") / category / f"{subcategory}-{index}.png"
+            with Image.new("RGBA", (4, 4)) as image:
+                image.putpixel((1, 1), (group, index, 128, 255))
+                with BytesIO() as buffer:
+                    image.save(buffer, format="PNG")
+                    png = buffer.getvalue()
+
+            attributes = {
+                **candidate(layout.processed_path(source)).attributes,
+                "category": category,
+                "layer_role": role,
+                "subcategory": subcategory,
+                "display_name": f"Fixture {subcategory} {index}",
+            }
+            manifest = build_manifest(
+                source, sha256(png).hexdigest(), "feminine", category, attributes, png, 4, 4
+            )
+            write_cache(layout.processed_path(source), layout.manifest_path(source), png, manifest)
+
+    return layout.root
+
+
+def test_fixture_snapshot_is_valid_and_onboarding_eligible(curated_snapshot: Path) -> None:
+    inventory = inventory_dataset(curated_snapshot)
     assert len(inventory.valid) == 25
     assert inventory.rejected == ()
+    assert len({item.item_id for item in inventory.valid}) == 25
     assert inventory.category_counts == {
         "bottom": 9,
         "footwear": 7,
@@ -192,13 +231,13 @@ def test_repository_canonical_dataset_is_valid_and_onboarding_eligible() -> None
     assert onboarding_coverage(inventory.category_counts)["separates_path"]
 
 
-def test_dry_run_does_not_load_database_credentials(monkeypatch, capsys) -> None:
+def test_dry_run_does_not_load_database_credentials(curated_snapshot: Path, monkeypatch, capsys) -> None:
     monkeypatch.setattr(
         bootstrap,
         "_load_local_credentials",
         lambda: (_ for _ in ()).throw(AssertionError("dry-run attempted database access")),
     )
-    assert bootstrap.main(["--dry-run", "--dataset-root", str(DEFAULT_DATASET_ROOT)]) == 0
+    assert bootstrap.main(["--dry-run", "--dataset-root", str(curated_snapshot)]) == 0
     assert '"valid": 25' in capsys.readouterr().out
 
 

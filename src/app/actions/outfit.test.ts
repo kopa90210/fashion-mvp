@@ -10,11 +10,16 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { PILOT_BRANCH, QA_PROJECT_ID, STAGING_URL } from '@/src/lib/config/environment'
+import { generateMeteredDaily } from '@/src/lib/outfit/metered-daily'
+
+vi.mock('server-only', () => ({}))
 
 const mediaMocks = vi.hoisted(() => ({
   signedOwnedPrivateUrl: vi.fn(async (_client: unknown, id: string) => `https://signed.test/${id}`),
 }))
 vi.mock('@/src/lib/media/private-media', () => mediaMocks)
+vi.mock('@/src/lib/outfit/metered-daily', () => ({ generateMeteredDaily: vi.fn() }))
 
 // ---------------------------------------------------------------------------
 // Supabase mock setup
@@ -198,6 +203,7 @@ beforeEach(() => {
   rpcResponse = { data: 'saved', error: null }
   rpcResponseSequence = []
   queryBuilders = []
+  delete process.env.ENABLE_METERED_DAILY_AI
   delete process.env.ENABLE_AI_DAILY_OUTFITS
   vi.stubEnv('AI_OUTFIT_SERVICE_URL', '')
 })
@@ -223,6 +229,58 @@ describe('getDailyOutfit', () => {
     expect(result?.items.map((piece) => piece.id)).toEqual(['selected-dress', 'selected-shoes'])
     expect(mockSupabase.from.mock.calls.map(([table]) => table)).not.toContain('wardrobe_items')
     expect(rpcCalls.some((call) => call.name === 'create_outfit_with_items')).toBe(true)
+  })
+
+  it.each(['busy', 'failed'] as const)('uses the owned engine outfit when metered daily is %s', async (state) => {
+    vi.stubEnv('VERCEL_ENV', 'preview')
+    vi.stubEnv('VERCEL_GIT_COMMIT_REF', PILOT_BRANCH)
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', STAGING_URL)
+    vi.stubEnv('ENABLE_METERED_DAILY_AI', 'true')
+    vi.stubEnv('ENABLE_AI_DAILY_OUTFITS', 'true')
+    mockAuthenticatedUser()
+    mockTable('fashion_dna', { vector: DNA })
+    mockTable('users', { timezone: 'UTC' })
+    mockTable('user_wardrobe_items', [
+      { wardrobe_items: { id: 'dress', display_name: 'Dress', image_url: null, layer_role: 'one_piece', style_tags: {} } },
+      { wardrobe_items: { id: 'shoes', display_name: 'Shoes', image_url: null, layer_role: 'footwear', style_tags: {} } },
+    ])
+    const generate = vi.mocked(generateMeteredDaily)
+    if (state === 'busy') generate.mockResolvedValueOnce(null)
+    else generate.mockRejectedValueOnce(new Error('ledger unavailable'))
+
+    const result = await getDailyOutfit()
+
+    expect(generate).toHaveBeenCalledTimes(1)
+    expect(result?.id).toBe('saved')
+    expect(result?.items.map(item => item.id)).toEqual(['dress', 'shoes'])
+    expect(rpcCalls.map(call => call.name)).toEqual(['create_outfit_with_items'])
+    expect(rpcCalls[0]?.payload).toMatchObject({
+      p_source: 'engine',
+      p_context_snapshot: { fallback_reason: 'metered_daily_unavailable' },
+    })
+  })
+
+  it('uses the engine without reading cached AI outfits or enqueueing daily AI in staging QA', async () => {
+    vi.stubEnv('VERCEL_ENV', 'preview')
+    vi.stubEnv('VERCEL_GIT_COMMIT_REF', PILOT_BRANCH)
+    vi.stubEnv('VERCEL_PROJECT_ID', QA_PROJECT_ID)
+    vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', STAGING_URL)
+    vi.stubEnv('STYLEGRAPH_QA_MODE', 'true')
+    vi.stubEnv('ENABLE_METERED_DAILY_AI', 'true')
+    vi.stubEnv('ENABLE_AI_DAILY_OUTFITS', 'true')
+    mockAuthenticatedUser()
+    mockTable('fashion_dna', { vector: DNA })
+    mockTable('users', { timezone: 'UTC' })
+    mockTable('outfits', [])
+    mockTable('user_wardrobe_items', [
+      { wardrobe_items: { id: 'dress', display_name: 'Dress', image_url: null, layer_role: 'one_piece', style_tags: {} } },
+      { wardrobe_items: { id: 'shoes', display_name: 'Shoes', image_url: null, layer_role: 'footwear', style_tags: {} } },
+    ])
+
+    expect(await getDailyOutfit()).toMatchObject({ id: 'saved', items: [{ id: 'dress' }, { id: 'shoes' }] })
+    expect(generateMeteredDaily).not.toHaveBeenCalled()
+    expect(mockSupabase.from).not.toHaveBeenCalledWith('onboarding_owned_selections')
+    expect(rpcCalls.map(call => call.name)).toEqual(['create_outfit_with_items'])
   })
 
   it('returns null when the user has fewer than 3 valid wardrobe items', async () => {
