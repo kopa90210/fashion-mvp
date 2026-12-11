@@ -32,13 +32,13 @@ describe('confirmed wardrobe evidence', () => {
 
   it('normalizes stored aliases and validates structured attribute values', () => {
     const result = build([row('a', {
-      category: null, layer_role: 'shoe', color: { primary: 'Gray' }, material: { primary: 'leather' },
+      category: null, layer_role: 'shoe', color: { primary: 'Gray' }, material: { primary: 'leather' }, pattern: 'unknown',
       fit: { weights: { regular: 0.8, slim: 4 } }, formality_score: 0, season_weights: { fall: 1, summer: -2 },
     })])
     expect(result.garments[0]).toMatchObject({
       category: { value: 'footwear', provenance: 'normalized' }, role: { value: 'footwear', provenance: 'normalized' },
       color: { value: 'grey', provenance: 'normalized' }, material: { value: 'leather', provenance: 'stored' },
-      fit: { value: { regular: 0.8 } }, formality: { value: 0 }, season: { value: { fall: 1 } },
+      pattern: { value: null, provenance: 'unknown' }, fit: { value: { regular: 0.8 } }, formality: { value: 0 }, season: { value: { fall: 1 } },
     })
   })
 

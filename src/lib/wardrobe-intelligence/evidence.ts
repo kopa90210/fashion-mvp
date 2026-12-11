@@ -38,6 +38,7 @@ const roleCategories: Record<string, keyof typeof categoryRole> = {
 const colorAliases: Record<string, string> = { gray: 'grey', offwhite: 'cream', 'off-white': 'cream', 'navy blue': 'navy' }
 const knownColors = new Set(['black', 'white', 'cream', 'beige', 'brown', 'navy', 'grey', 'olive', 'blue', 'green', 'red', 'orange', 'yellow', 'pink', 'purple', 'burgundy', 'tan', 'khaki', 'silver', 'gold', 'multicolor'])
 const knownMaterials = new Set(['cotton', 'linen', 'wool', 'denim', 'leather', 'suede', 'polyester', 'silk', 'nylon', 'viscose', 'elastane', 'acrylic', 'cashmere', 'fleece', 'knit', 'canvas'])
+const knownPatterns = new Set(['plain', 'solid', 'striped', 'stripe', 'checked', 'check', 'plaid', 'floral', 'geometric', 'printed', 'polka dot', 'houndstooth', 'animal print', 'camouflage'])
 const subtypeAliases: Record<string, string> = { 'button-up': 'shirt', 'button down': 'shirt', sneaker: 'sneakers', trainer: 'sneakers', loafer: 'loafers', boot: 'boots', chino: 'chinos', trouser: 'trousers', 'tee shirt': 't-shirt', tee: 't-shirt' }
 const fields: readonly EvidenceField[] = ['classification', 'color', 'material', 'fit', 'formality', 'season']
 
@@ -75,6 +76,7 @@ function normalizeGarment(item: RecordValue, id: string): Garment {
   const category = declaredCategory ?? categoryFromRole
   const role = category && (!categoryFromRole || category === categoryFromRole) ? categoryRole[category] : null
   const rawSubtype = token(item.subcategory)
+  const pattern = token(item.pattern)
   const subtype = Object.hasOwn(subtypeAliases, rawSubtype) ? subtypeAliases[rawSubtype] : rawSubtype
   return {
     id, name: typeof item.display_name === 'string' ? item.display_name.trim().slice(0, 120) : '',
@@ -83,7 +85,7 @@ function normalizeGarment(item: RecordValue, id: string): Garment {
     subtype: attribute(subtype || null, subtype !== rawSubtype),
     color: structured(item.color, knownColors, colorAliases),
     material: structured(item.material, knownMaterials),
-    pattern: attribute(token(item.pattern) || null),
+    pattern: attribute(knownPatterns.has(pattern) ? pattern : null),
     fit: weighted(object(item.fit).weights, ['slim', 'regular', 'relaxed', 'oversized']),
     formality: attribute(isWeight(item.formality_score) ? item.formality_score : null),
     season: weighted(item.season_weights, ['spring', 'summer', 'fall', 'winter']),
