@@ -44,6 +44,15 @@ export type GarmentSpecification = {
   price: null
 }
 
+export type DeclinedGapEvidence = {
+  role: Gap
+  testedArchetypes: number
+  structuralOpportunities: number
+  evaluatedCount: number
+  incrementalCount: number
+  ownedSubstitutionCount: number
+}
+
 type DailyFindBase = {
   version: typeof DAILY_FIND_VERSION
   decisionId: string
@@ -70,6 +79,7 @@ export type DailyFindDecision = DailyFindBase & (
   | {
       decision: 'NO_BUY'
       reason: 'OWNED_SUBSTITUTE' | 'LOW_INCREMENTAL_VALUE' | 'BUDGET_EXCLUDES_PURCHASE'
+      gapEvidence: DeclinedGapEvidence | null
     }
   | {
       decision: 'NEED_MORE_DATA'

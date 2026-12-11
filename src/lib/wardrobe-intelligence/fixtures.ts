@@ -47,6 +47,7 @@ export const dailyFindFixtures = {
     decisionId: 'demo-no-buy',
     decision: 'NO_BUY',
     reason: 'BUDGET_EXCLUDES_PURCHASE',
+    gapEvidence: null,
     budget: { currency: 'EGP', maximum: 0 },
   },
   needMoreData: {
