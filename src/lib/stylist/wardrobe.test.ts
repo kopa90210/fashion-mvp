@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { loadStylistWardrobe } from './wardrobe'
+import { loadDailyFindWardrobe, loadStylistWardrobe } from './wardrobe'
 import { signedOwnedPrivatePreviewUrl } from '@/src/lib/media/private-media'
 
 vi.mock('server-only', () => ({}))
@@ -31,5 +31,28 @@ describe('wardrobe previews in stylist results', () => {
     expect(payload.looks).toHaveLength(1)
     expect(payload.looks[0].pieces[1].name).toBe('Retailer')
     expect(signedOwnedPrivatePreviewUrl).toHaveBeenCalledExactlyOnceWith(client, 'private-asset')
+  })
+})
+
+describe('daily find scoped wardrobe projection', () => {
+  it('uses the authenticated membership filters and one sentinel row without selecting private media', async () => {
+    const query = {
+      select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(),
+      is: vi.fn().mockReturnThis(), order: vi.fn().mockReturnThis(),
+      limit: vi.fn().mockResolvedValue({ data: [] }),
+      maybeSingle: vi.fn().mockResolvedValue({ data: null }),
+    }
+    const client = { from: vi.fn().mockReturnValue(query) }
+    const evidence = await loadDailyFindWardrobe(client as never, 'current-user')
+    expect(query.eq.mock.calls).toEqual([
+      ['user_id', 'current-user'], ['wardrobe_items.status', 'confirmed'], ['user_id', 'current-user'],
+    ])
+    expect(query.is).toHaveBeenCalledWith('retired_at', null)
+    expect(query.order).toHaveBeenCalledWith('item_id')
+    expect(query.limit).toHaveBeenCalledWith(251)
+    expect(query.select.mock.calls[0][0]).toContain('color, material')
+    expect(query.select.mock.calls[0][0]).not.toMatch(/image_url|media_asset_id/)
+    expect(evidence.coverage).toMatchObject({ eligibleItems: 0, completeScan: true })
+    expect(signedOwnedPrivatePreviewUrl).not.toHaveBeenCalledWith(client, expect.anything())
   })
 })

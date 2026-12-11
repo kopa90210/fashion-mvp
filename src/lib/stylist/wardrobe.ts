@@ -4,18 +4,40 @@ import { readQuizSignals, type StyleVector } from '@/src/lib/quiz/scoring'
 import { normalizeWardrobeItem } from '@/src/lib/wardrobe/normalize'
 import type { WardrobeItem } from '@/src/lib/outfit/engine'
 import { signedOwnedPrivatePreviewUrl } from '@/src/lib/media/private-media'
+import { buildWardrobeEvidence, WARDROBE_EVIDENCE_LIMIT } from '@/src/lib/wardrobe-intelligence/evidence'
 import type { Look, Result, StylistContext } from './recommend'
 
+type Client = Awaited<ReturnType<typeof createClient>>
+
+function ownedWardrobeQuery<Select extends string>(supabase: Client, userId: string, columns: Select, limit: number) {
+  return supabase.from('user_wardrobe_items').select(columns)
+    .eq('user_id', userId).eq('wardrobe_items.status', 'confirmed').is('retired_at', null)
+    .order('item_id').limit(limit)
+}
+
+function wardrobeDnaQuery(supabase: Client, userId: string) {
+  return supabase.from('fashion_dna').select('vector, quiz_signals').eq('user_id', userId).maybeSingle()
+}
+
+export async function loadDailyFindWardrobe(supabase: Client, userId: string) {
+  const [closet, dna] = await Promise.all([
+    ownedWardrobeQuery(supabase, userId,
+      'user_id, item_id, retired_at, wardrobe_items!inner (id, status, display_name, category, subcategory, layer_role, style_tags, color, material, pattern, fit, formality_score, season_weights)',
+      WARDROBE_EVIDENCE_LIMIT + 1),
+    wardrobeDnaQuery(supabase, userId),
+  ])
+  if (closet.error || dna.error) throw new Error('Wardrobe evidence unavailable')
+  return buildWardrobeEvidence(userId, closet.data ?? [], dna.data)
+}
+
 export async function loadStylistWardrobe(
-  supabase: Awaited<ReturnType<typeof createClient>>,
+  supabase: Client,
   userId: string,
 ): Promise<StylistContext & { withWardrobeImages(result: Result): Promise<Result> }> {
   const [closet, dna] = await Promise.all([
-    supabase.from('user_wardrobe_items')
-      .select('item_id, wardrobe_items!inner (id, display_name, category, subcategory, layer_role, style_tags, fit, formality_score, media_asset_id, image_url)')
-      .eq('user_id', userId).eq('wardrobe_items.status', 'confirmed').is('retired_at', null)
-      .order('item_id').limit(250),
-    supabase.from('fashion_dna').select('vector, quiz_signals').eq('user_id', userId).maybeSingle(),
+    ownedWardrobeQuery(supabase, userId,
+      'item_id, wardrobe_items!inner (id, display_name, category, subcategory, layer_role, style_tags, fit, formality_score, media_asset_id, image_url)', 250),
+    wardrobeDnaQuery(supabase, userId),
   ])
   if (closet.error || dna.error) throw new Error('Stylist context unavailable')
   const media = new Map<string, { asset: string | null; url: string | null }>()
