@@ -66,7 +66,7 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
     <section className={styles.evidence} aria-labelledby="daily-retailer-heading">
       <p className={styles.eyebrow}>{ar ? 'من الفكرة إلى المتجر' : 'FROM WARDROBE TO STORE'}</p>
       <h2 id="daily-retailer-heading">{ar ? 'اعثر على القطعة المناسبة' : 'Find your missing piece'}</h2>
-      <p>{ar ? 'نبحث عن القطعة المقترحة وفقًا لخزانتك والمناسبة والميزانية لدى متجرين في مصر، ونوضح العروض التي تم التحقق منها.' : 'Search both retailers using your wardrobe's proposed garment, occasion and budget. Offers are labeled separately when verified.'}</p>
+      <p>{ar ? 'نبحث عن القطعة المقترحة وفقًا لخزانتك والمناسبة والميزانية لدى متجرين في مصر، ونوضح العروض التي تم التحقق منها.' : 'Search both retailers using your wardrobe’s proposed garment, occasion and budget. Offers are labeled separately when verified.'}</p>
       <div className={styles.lookGrid}>
         {Object.entries(brands).map(([host, name]) => (
           <article key={host} className={styles.look}>
