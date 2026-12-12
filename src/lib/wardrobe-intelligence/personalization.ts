@@ -1,3 +1,5 @@
+import { STYLE_DIMENSIONS } from '@/src/lib/quiz/scoring'
+import { purchaseSubtypes } from '@/src/lib/stylist/purchase-criteria'
 import { gaps } from '@/src/lib/stylist/intent'
 import { decideDailyFind, type DailyFindInput } from './decision'
 import type { DailyFindDecision } from './contracts'
@@ -35,13 +37,21 @@ export function validatePersonalization(raw: unknown, options: readonly DailyFin
 
 export function personalizationPrompt(evidence: WardrobeEvidence, options: readonly DailyFindDecision[]) {
   const byId = new Map(evidence.garments.map(garment => [garment.id, garment]))
+  const safeStyle = (style: Record<string, number>) => Object.fromEntries(
+    STYLE_DIMENSIONS.flatMap(key => typeof style[key] === 'number' ? [[key, style[key]]] : []))
+  const vocabulary: readonly string[] = Object.values(purchaseSubtypes).flat()
+  const wardrobeSummary = Object.fromEntries([...gaps, 'accessory'].map(role => {
+    const garments = evidence.garments.filter(item => item.role.value === role)
+    const colors = garments.map(item => item.color.value).filter((color): color is string => color !== null)
+    return [role, { count: garments.length, colors: [...new Set(colors)].sort() }]
+  }))
   const attributes = (id: string) => {
     const item = byId.get(id)
-    return item ? { role: item.role.value, subtype: item.subtype.value, color: item.color.value,
-      material: item.material.value, fit: item.fit.value, formality: item.formality.value, style: item.style } : null
+    return item ? { role: item.role.value, subtype: item.subtype.value && vocabulary.includes(item.subtype.value) ? item.subtype.value : null, color: item.color.value,
+      material: item.material.value, fit: item.fit.value, formality: item.formality.value, style: safeStyle(item.style) } : null
   }
   return JSON.stringify({
-    fashionDNA: evidence.dna, quizPreferences: evidence.signals, coverage: evidence.coverage,
+    fashionDNA: safeStyle(evidence.dna), quizPreferences: evidence.signals, coverage: evidence.coverage, wardrobeSummary,
     options: options.map((option, index) => ({
       option: index, verdict: option.decision, occasion: option.occasion, budget: option.budget,
       specification: option.decision === 'BUY' ? option.specification : null,
