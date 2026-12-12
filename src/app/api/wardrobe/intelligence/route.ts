@@ -1,4 +1,5 @@
 import { createClient } from '@/src/lib/supabase/server'
+import { REQUIRE_QA_HEADER } from '@/src/lib/config/environment'
 import { pilotFeatureEnabled } from '@/src/lib/config/pilot'
 import { loadDailyFindWardrobe, loadStylistWardrobe } from '@/src/lib/stylist/wardrobe'
 import { reserveStylistQuota } from '@/src/lib/stylist/quota'
@@ -6,6 +7,10 @@ import { targets,type Target } from '@/src/lib/stylist/wardrobe-intelligence'
 import { meteredWardrobe } from '@/src/lib/stylist/metered-wardrobe'
 import { gaps, occasions, type Gap, type Occasion } from '@/src/lib/stylist/intent'
 import { decideDailyFind, type DailyFindInput } from '@/src/lib/wardrobe-intelligence/decision'
+
+import { DAILY_FIND_FEEDBACK_HEADER, DAILY_FIND_FEEDBACK_VERSION } from '@/src/lib/wardrobe-intelligence/feedback-contract'
+import { registerDailyFindReceipt } from '@/src/lib/wardrobe-intelligence/feedback-store'
+import { isSameOrigin, readIntelligenceInput, respondIntelligence as respond } from './request'
 
 const dailyFindKeys = new Set(['action', 'occasion', 'desiredRole', 'maximumBudgetEgp'])
 
@@ -19,29 +24,18 @@ function readDailyFind(input: Record<string, unknown>): DailyFindInput | null {
   return { occasion: occasion as Occasion | undefined, desiredRole: desiredRole as Gap | undefined, maximumBudgetEgp }
 }
 
-const respond=(data:unknown,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'private, no-store'}})
 export async function POST(request:Request){
  try{
   const dailyFindEnabled = pilotFeatureEnabled('ENABLE_DAILY_FIND')
   if(!dailyFindEnabled&&!pilotFeatureEnabled('ENABLE_WARDROBE_INTELLIGENCE')&&!pilotFeatureEnabled('ENABLE_STYLE_TRANSFORMATION'))return respond({error:'Not enabled'},404)
-  const url=new URL(request.url),origin=request.headers.get('origin'),host=request.headers.get('host')??url.host
-  if(request.headers.get('sec-fetch-site')==='cross-site'||(origin&&origin!==url.protocol+'//'+host))return respond({error:'Origin denied'},403)
-  if(request.headers.get('content-type')?.split(';')[0]!=='application/json'||!request.body)return respond({error:'Invalid request'},400)
-  const reader=request.body.getReader()
-  let size=0,text=''
-  const decoder=new TextDecoder()
-  try{
-   for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>1024){await reader.cancel();return respond({error:'Request too large'},400)}text+=decoder.decode(value,{stream:true})}
-   text+=decoder.decode()
-  }finally{reader.releaseLock()}
-  let raw:unknown
-  try{raw=JSON.parse(text)}catch{return respond({error:'Invalid request'},400)}
-  if(!raw||typeof raw!=='object'||Array.isArray(raw))return respond({error:'Invalid request'},400)
-  const input = raw as Record<string, unknown>
+  if (!isSameOrigin(request)) return respond({ error: 'Origin denied' }, 403)
+  const body = await readIntelligenceInput(request)
+  if ('error' in body) return respond({ error: body.error }, 400)
+  const { input } = body
   const target = input.target
   let dailyFind: DailyFindInput | null = null
   if (input.action === 'daily_find') {
-    if (!dailyFindEnabled) return respond({ error: 'Not enabled' }, 404)
+    if (!dailyFindEnabled || request.headers.get(REQUIRE_QA_HEADER) === 'true') return respond({ error: 'Not enabled' }, 404)
     dailyFind = readDailyFind(input)
     if (!dailyFind) return respond({ error: 'Invalid Daily Find request' }, 400)
   } else {
@@ -56,7 +50,14 @@ export async function POST(request:Request){
   if(!await reserveStylistQuota(user.id,'api_hourly'))return respond({error:'Hourly limit reached'},429)
   if (dailyFind) {
     const evidence = await loadDailyFindWardrobe(supabase, user.id)
-    return respond(decideDailyFind(evidence, dailyFind))
+    const decision = decideDailyFind(evidence, dailyFind)
+    if (!pilotFeatureEnabled('ENABLE_DAILY_FIND_FEEDBACK')) return respond(decision)
+    try {
+      await registerDailyFindReceipt(user.id, decision)
+      return respond(decision, 200, { [DAILY_FIND_FEEDBACK_HEADER]: String(DAILY_FIND_FEEDBACK_VERSION) })
+    } catch {
+      return respond(decision)
+    }
   }
   const context=await loadStylistWardrobe(supabase,user.id)
   const result=await meteredWardrobe(user.id,requestId,context,target as Target|null)

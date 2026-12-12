@@ -95,7 +95,7 @@ export function assertPrivilegedConfig(
 
 export const PILOT_FEATURES = [
   'ENABLE_METERED_STYLIST_AI', 'ENABLE_METERED_SHOPPER_AI', 'ENABLE_METERED_DAILY_AI',
-  'ENABLE_WARDROBE_INTELLIGENCE', 'ENABLE_STYLE_TRANSFORMATION', 'ENABLE_DAILY_FIND',
+  'ENABLE_WARDROBE_INTELLIGENCE', 'ENABLE_STYLE_TRANSFORMATION', 'ENABLE_DAILY_FIND', 'ENABLE_DAILY_FIND_FEEDBACK',
 ] as const
 export type PilotFeature = typeof PILOT_FEATURES[number]
 export function isAuthorizedPilot(env: Environment): boolean {
