@@ -5,12 +5,13 @@ import type { EditorialBrief } from './daily-find-client'
 import type { EditorialLanguage } from './daily-find-copy'
 import styles from './editorial.module.css'
 
-type Lead = { title: string; url: string; retailer: string }
+type Offer = { title: string; priceEgp: number; checkedAt: string }
+type Lead = { title: string; url: string; retailer: string; offer: Offer | null }
 type Status = 'idle' | 'loading' | 'ok' | 'error'
 const brands: Record<string, string> = {
   'www.defacto.com.eg': 'DeFacto Egypt', 'www.lcwaikiki.eg': 'LC Waikiki Egypt',
 }
-function readLeads(raw: unknown): Lead[] {
+function readLeads(raw: unknown, budget: number): Lead[] {
   if (!Array.isArray(raw)) return []
   return raw.slice(0, 5).flatMap((value: unknown) => {
     if (!value || typeof value !== 'object') return []
@@ -20,7 +21,13 @@ function readLeads(raw: unknown): Lead[] {
       const url = new URL(item.url)
       if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash ||
           !Object.hasOwn(brands, url.hostname) || url.hostname !== item.retailer) return []
-      return [{ title: item.title.slice(0, 160), url: url.href, retailer: item.retailer }]
+      const offer = item.offer
+      const age = Date.now() - Date.parse(offer?.checkedAt ?? '')
+      const checked = offer && typeof offer.title === 'string' && typeof offer.priceEgp === 'number' &&
+        Number.isFinite(offer.priceEgp) && offer.priceEgp > 0 && offer.priceEgp <= budget &&
+        Number.isFinite(age) && age >= 0 && age <= 48 * 60 * 60 * 1000
+      return [{ title: item.title.slice(0, 160), url: url.href, retailer: item.retailer,
+        offer: checked ? { title: offer.title.slice(0, 100), priceEgp: offer.priceEgp, checkedAt: offer.checkedAt } : null }]
     } catch { return [] }
   })
 }
@@ -49,7 +56,7 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
       const data = await res.json()
       if (controller.signal.aborted) return
       if (!res.ok || data?.status !== 'ok') { setStatus('error'); return }
-      setLeads(readLeads(data.leads))
+      setLeads(readLeads(data.leads, budget))
       setStatus('ok')
     } catch { if (!controller.signal.aborted) setStatus('error') }
     finally { if (pending.current === controller) pending.current = null }
@@ -59,7 +66,7 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
     <section className={styles.evidence} aria-labelledby="daily-retailer-heading">
       <p className={styles.eyebrow}>{ar ? 'من الفكرة إلى المتجر' : 'FROM WARDROBE TO STORE'}</p>
       <h2 id="daily-retailer-heading">{ar ? 'اعثر على القطعة المناسبة' : 'Find your missing piece'}</h2>
-      <p>{ar ? 'نبحث عن القطعة المقترحة لدى متجرين في مصر. النتائج ليست عروضًا مؤكدة.' : 'Explore the proposed garment at two Egyptian retailers. These are search leads, not verified offers.'}</p>
+      <p>{ar ? 'نبحث عن القطعة المقترحة وفقًا لخزانتك والمناسبة والميزانية لدى متجرين في مصر، ونوضح العروض التي تم التحقق منها.' : 'Search both retailers using your wardrobe's proposed garment, occasion and budget. Offers are labeled separately when verified.'}</p>
       <div className={styles.lookGrid}>
         {Object.entries(brands).map(([host, name]) => (
           <article key={host} className={styles.look}>
@@ -67,7 +74,13 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
             {status === 'ok' && leads.filter(lead => lead.retailer === host).length === 0 &&
               <p>{ar ? 'لم نجد صفحة مطابقة في البحث.' : 'No matching page found in this search.'}</p>}
             {leads.filter(lead => lead.retailer === host).map(lead => (
-              <p key={lead.url}><a href={lead.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4" dir="auto">{lead.title}</a></p>
+              <div key={lead.url} className="my-3 border-t pt-3">
+                <a href={lead.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4" dir="auto">{lead.offer?.title ?? lead.title}</a>
+                {lead.offer ? <>
+                  <p className="font-semibold">{new Intl.NumberFormat(ar ? 'ar-EG' : 'en-EG', { style: 'currency', currency: 'EGP' }).format(lead.offer.priceEgp)}</p>
+                  <p className={styles.specFoot}>{ar ? 'السعر والتوفّر العام عند التحقق؛ المقاس غير مؤكد.' : 'Price and general stock checked; size not verified.'}</p>
+                </> : <p className={styles.specFoot}>{ar ? 'نتيجة بحث غير مؤكدة' : 'Unverified search lead'}</p>}
+              </div>
             ))}
           </article>
         ))}
@@ -93,7 +106,7 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
         </div>}
       <p role="status">{status === 'error' ? (ar ? 'البحث غير متاح الآن. يمكنك تحديث القرار أو المحاولة لاحقًا.' : 'Search is unavailable. Refresh the decision or try again later.') :
         status === 'ok' ? (ar ? 'اكتمل البحث.' : 'Search completed.') : ''}</p>
-      <p className={styles.specFoot}>{ar ? 'تحقّق من السعر والمقاس والتوفّر لدى المتجر.' : 'Check the actual price, size and availability on the retailer website. Budget compliance is not verified.'}</p>
+      <p className={styles.specFoot}>{ar ? 'تحقّق من السعر والمقاس والتوفّر لدى المتجر. أمثلة التنسيق تخص المواصفات المقترحة وليست المنتج بعينه.' : 'Confirm current price, size and availability before buying. Outfit examples apply to the proposed specification, not the individual product.'}</p>
     </section>
   )
 }
