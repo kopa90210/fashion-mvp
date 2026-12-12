@@ -6,6 +6,7 @@ import { reserveStylistQuota } from '@/src/lib/stylist/quota'
 import { loadDailyFindWardrobe } from '@/src/lib/stylist/wardrobe'
 import { discoverRetailerLeads, discoveryEnabled } from '@/src/lib/stylist/product-discovery'
 import { verifyRetailerOffers } from '@/src/lib/stylist/retailer-verification'
+import { personalizationOptions } from '@/src/lib/wardrobe-intelligence/personalization'
 import { decideDailyFind } from '@/src/lib/wardrobe-intelligence/decision'
 import { isSameOrigin, readIntelligenceInput, respondIntelligence as respond } from '../request'
 
@@ -42,8 +43,11 @@ export async function POST(request: Request) {
     if (!user) return respond({ error: 'Sign in first' }, 401)
     if (!await reserveStylistQuota(user.id, 'api_hourly')) return respond({ error: 'Hourly limit reached' }, 429)
     const evidence = await loadDailyFindWardrobe(db, user.id)
-    const decision = decideDailyFind(evidence, { occasion: occasion as Occasion, maximumBudgetEgp })
-    if (decision.decision !== 'BUY' || decision.decisionId !== decisionId)
+    const preferences = { occasion: occasion as Occasion, maximumBudgetEgp }
+    const base = decideDailyFind(evidence, preferences)
+    const options = pilotFeatureEnabled('ENABLE_DAILY_FIND_GEMINI') ? personalizationOptions(evidence, preferences, base) : [base]
+    const decision = options.find(option => option.decisionId === decisionId)
+    if (!decision || decision.decision !== 'BUY')
       return respond({ error: 'Refresh your wardrobe decision first' }, 409)
     // Reuse the existing paid-discovery allowance; no Gemini call is made here.
     if (!await reserveStylistQuota(user.id, 'gemini_daily')) return respond({ error: 'Daily discovery limit reached' }, 429)
