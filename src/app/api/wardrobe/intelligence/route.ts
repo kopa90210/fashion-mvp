@@ -56,7 +56,9 @@ export async function POST(request:Request){
       ? await personalizeDailyFind(user.id, evidence, dailyFind, base)
       : { decision: base, personalization: { source: 'rules' as const } }
     const decision = selected.decision
-    const payload = { ...decision, personalization: selected.personalization }
+    const payload = selected.personalization.source === 'gemini'
+      ? { ...decision, personalization: selected.personalization }
+      : decision
     if (!pilotFeatureEnabled('ENABLE_DAILY_FIND_FEEDBACK')) return respond(payload)
     try {
       await registerDailyFindReceipt(user.id, decision)
