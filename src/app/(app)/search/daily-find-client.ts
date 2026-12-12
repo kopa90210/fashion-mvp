@@ -27,6 +27,7 @@ type PurchaseBrief = {
 export type EditorialBrief = {
   verdict: DailyFindDecision['decision']
   feedback?: FeedbackReference
+  retailerDecisionId?: string
   reason: string
   nextInput?: string
   occasion: Occasion
@@ -131,6 +132,9 @@ export async function requestDailyFind(
   const brief = toEditorialBrief(wire)
   if (!brief) return { problem: 'unavailable' }
   const identity = object(wire)
+  if (brief.verdict === 'BUY' && typeof identity?.decisionId === 'string' && /^[a-f0-9]{64}$/.test(identity.decisionId)) {
+    brief.retailerDecisionId = identity.decisionId
+  }
   if (identity && response.headers.get(DAILY_FIND_FEEDBACK_HEADER) === String(DAILY_FIND_FEEDBACK_VERSION)) {
     const parsed = parseDailyFindFeedback({
       version: DAILY_FIND_FEEDBACK_VERSION, decisionId: identity.decisionId,
