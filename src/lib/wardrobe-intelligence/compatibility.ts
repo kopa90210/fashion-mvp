@@ -14,7 +14,7 @@ export type EvaluationPolicy = {
 }
 
 export const DEFAULT_EVALUATION_POLICY: Readonly<EvaluationPolicy> = {
-  version: 'beta-v1',
+  version: 'beta-v2',
   sampleSize: 8,
   minNewExamples: 2,
   redundancyWeight: 1,
@@ -62,8 +62,20 @@ function occasionAllows(formality: number | null | undefined, occasion: Occasion
   return formality == null || (formality >= min && formality <= max)
 }
 
-function coreKey(outfit: Outfit) {
-  return JSON.stringify(outfit.items.filter(item => coreRoles.has(item.layer_role)).map(item => item.id).sort())
+function distinctSamplePool(items: WardrobeItem[], evidence: WardrobeEvidence) {
+  const metadata = new Map(evidence.garments.map(garment => [garment.id, garment]))
+  const seen = new Set<string>()
+  return items.filter(item => {
+    const stored = metadata.get(item.id)
+    const title = item.display_name.normalize('NFKC').toLowerCase().replace(/[^\p{Letter}\p{Number}]/gu, '')
+    if (!stored || !title || !stored.subtype.value || !stored.color.value || !stored.material.value
+      || !stored.pattern.value || stored.formality.value === null) return true
+    const signature = JSON.stringify([item.layer_role, title, stored.subtype.value, stored.color.value,
+      stored.material.value, stored.pattern.value, stored.formality.value, stored.fit.value, stored.style])
+    if (seen.has(signature)) return false
+    seen.add(signature)
+    return true
+  })
 }
 
 function structuralCount(items: WardrobeItem[]) {
@@ -92,10 +104,9 @@ function sample(
   sampleSize: number, anchor?: WardrobeItem,
 ) {
   const signals = evidence.signals && { ...evidence.signals, primaryOccasion: signalOccasions[context.occasion] }
-  const ranked = recommendOutfits(anchor ? [...pool, anchor] : pool, evidence.dna, {
+  return recommendOutfits(anchor ? [...pool, anchor] : pool, evidence.dna, {
     topN: sampleSize, signals, anchorItemId: anchor?.id,
   })
-  return [...new Map(ranked.map(outfit => [coreKey(outfit), outfit])).values()]
 }
 
 function outfitEvidence(examples: Outfit[], evaluatedCount: number, opportunities: number): OutfitEvidence {
@@ -131,17 +142,21 @@ export function evaluateWardrobe(evidence: WardrobeEvidence, context: Context, p
   const eligible = outfitItems(evidence).filter(item => occasionAllows(item.formality_score, context.occasion))
   // Keep a common core search space. Only the evaluated outerwear can add a layer.
   const pool = eligible.filter(item => coreRoles.has(item.layer_role))
-  const ownedSample = sample(pool, evidence, context, sampleSize)
+  const representatives = distinctSamplePool(pool, evidence)
+  const ownedSample = sample(representatives, evidence, context, sampleSize)
   const assessedOwned = ownedSample.map(outfit => ({
     outfit, compatibility: outfitCompatibility(outfit.items, appearance, context.occasion),
   }))
   const ownedExamples = assessedOwned.filter(entry => entry.compatibility === 'compatible').map(entry => entry.outfit)
   const ownedUnknown = assessedOwned.some(entry => entry.compatibility === 'unknown')
   const owned = outfitEvidence(ownedExamples, ownedSample.length, structuralCount(pool))
-  const candidates = archetypes.filter(({ spec, formality }) =>
-    (context.desiredRole ? spec.role === context.desiredRole : spec.role !== 'outerwear' && !pool.some(item => item.layer_role === spec.role))
-    && occasionAllows(formality, context.occasion),
-  )
+  const candidates = archetypes.filter(({ spec, formality }) => {
+    if (!occasionAllows(formality, context.occasion)) return false
+    if (context.desiredRole) return spec.role === context.desiredRole
+    if (spec.role === 'outerwear' || pool.some(item => item.layer_role === spec.role)) return false
+    // A different outfit structure alone does not establish a default gap.
+    return spec.role !== 'one_piece' || ownedExamples.length === 0
+  })
 
   const gaps = candidates.map(candidate => {
     const { role, subtype, color } = candidate.spec
@@ -151,7 +166,7 @@ export function evaluateWardrobe(evidence: WardrobeEvidence, context: Context, p
       style_tags: { [candidate.style]: 1 }, formality_score: candidate.formality,
     }
     appearance.set(anchorId, { color, pattern: 'solid' })
-    const outfits = sample(pool, evidence, context, sampleSize, anchor)
+    const outfits = sample(representatives, evidence, context, sampleSize, anchor)
     const substitutes = eligible.filter(item => item.layer_role === role)
     const examples: Outfit[] = []
     let redundant = 0
