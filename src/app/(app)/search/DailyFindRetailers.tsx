@@ -1,0 +1,99 @@
+'use client'
+
+import { useEffect, useRef, useState } from 'react'
+import type { EditorialBrief } from './daily-find-client'
+import type { EditorialLanguage } from './daily-find-copy'
+import styles from './editorial.module.css'
+
+type Lead = { title: string; url: string; retailer: string }
+type Status = 'idle' | 'loading' | 'ok' | 'error'
+const brands: Record<string, string> = {
+  'www.defacto.com.eg': 'DeFacto Egypt', 'www.lcwaikiki.eg': 'LC Waikiki Egypt',
+}
+function readLeads(raw: unknown): Lead[] {
+  if (!Array.isArray(raw)) return []
+  return raw.slice(0, 5).flatMap((value: unknown) => {
+    if (!value || typeof value !== 'object') return []
+    const item = value as Partial<Lead>
+    if (typeof item.title !== 'string' || typeof item.url !== 'string' || typeof item.retailer !== 'string') return []
+    try {
+      const url = new URL(item.url)
+      if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash ||
+          !Object.hasOwn(brands, url.hostname) || url.hostname !== item.retailer) return []
+      return [{ title: item.title.slice(0, 160), url: url.href, retailer: item.retailer }]
+    } catch { return [] }
+  })
+}
+
+export default function DailyFindRetailers({ brief, language }: { brief: EditorialBrief; language: EditorialLanguage }) {
+  const [collection, setCollection] = useState<'masculine' | 'feminine' | ''>('')
+  const [status, setStatus] = useState<Status>('idle')
+  const [leads, setLeads] = useState<Lead[]>([])
+  const pending = useRef<AbortController | null>(null)
+  useEffect(() => () => pending.current?.abort(), [])
+  const ar = language === 'ar'
+  const budget = brief.limit
+  async function search() {
+    if (pending.current || !collection || !budget || !brief.retailerDecisionId || status === 'ok') return
+    const controller = new AbortController()
+    pending.current = controller
+    setStatus('loading')
+    setLeads([])
+    try {
+      const res = await fetch('/api/wardrobe/intelligence/retailers', {
+        method: 'POST', credentials: 'same-origin', cache: 'no-store',
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ occasion: brief.occasion, maximumBudgetEgp: budget, collection, decisionId: brief.retailerDecisionId }),
+      })
+      const data = await res.json()
+      if (controller.signal.aborted) return
+      if (!res.ok || data?.status !== 'ok') { setStatus('error'); return }
+      setLeads(readLeads(data.leads))
+      setStatus('ok')
+    } catch { if (!controller.signal.aborted) setStatus('error') }
+    finally { if (pending.current === controller) pending.current = null }
+  }
+  if (brief.verdict !== 'BUY' || !brief.retailerDecisionId) return null
+  return (
+    <section className={styles.evidence} aria-labelledby="daily-retailer-heading">
+      <p className={styles.eyebrow}>{ar ? 'من الفكرة إلى المتجر' : 'FROM WARDROBE TO STORE'}</p>
+      <h2 id="daily-retailer-heading">{ar ? 'اعثر على القطعة المناسبة' : 'Find your missing piece'}</h2>
+      <p>{ar ? 'نبحث عن القطعة المقترحة لدى متجرين في مصر. النتائج ليست عروضًا مؤكدة.' : 'Explore the proposed garment at two Egyptian retailers. These are search leads, not verified offers.'}</p>
+      <div className={styles.lookGrid}>
+        {Object.entries(brands).map(([host, name]) => (
+          <article key={host} className={styles.look}>
+            <h3>{name}</h3>
+            {status === 'ok' && leads.filter(lead => lead.retailer === host).length === 0 &&
+              <p>{ar ? 'لم نجد صفحة مطابقة في البحث.' : 'No matching page found in this search.'}</p>}
+            {leads.filter(lead => lead.retailer === host).map(lead => (
+              <p key={lead.url}><a href={lead.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4" dir="auto">{lead.title}</a></p>
+            ))}
+          </article>
+        ))}
+      </div>
+      {!budget ? <p>{ar ? 'حدّد ميزانية أكبر من صفر ثم حدّث قرارك للبحث.' : 'Set a positive budget and refresh your decision to search.'}</p> :
+        <div className="mt-4 space-y-3">
+          <label className="block">
+            {ar ? 'مجموعة الملابس' : 'Shopping collection'}
+            <select className="ms-2 min-h-11 rounded-lg border bg-transparent px-2" value={collection}
+              disabled={status === 'loading' || status === 'ok'} onChange={event => {
+                const value = event.target.value
+                setCollection(value === 'masculine' || value === 'feminine' ? value : '')
+              }}>
+              <option value="">{ar ? 'اختر المجموعة' : 'Choose collection'}</option>
+              <option value="masculine">{ar ? 'رجالي' : 'Men’s'}</option>
+              <option value="feminine">{ar ? 'نسائي' : 'Women’s'}</option>
+            </select>
+          </label>
+          <button type="button" className={styles.primary} disabled={!collection || status === 'loading' || status === 'ok'} onClick={() => void search()}>
+            {status === 'loading' ? (ar ? 'جارٍ البحث…' : 'Searching both brands…') :
+              status === 'error' ? (ar ? 'حاول مجددًا' : 'Retry search') : (ar ? 'ابحث في المتجرين' : 'Search both brands')}
+          </button>
+        </div>}
+      <p role="status">{status === 'error' ? (ar ? 'البحث غير متاح الآن. يمكنك تحديث القرار أو المحاولة لاحقًا.' : 'Search is unavailable. Refresh the decision or try again later.') :
+        status === 'ok' ? (ar ? 'اكتمل البحث.' : 'Search completed.') : ''}</p>
+      <p className={styles.specFoot}>{ar ? 'تحقّق من السعر والمقاس والتوفّر لدى المتجر.' : 'Check the actual price, size and availability on the retailer website. Budget compliance is not verified.'}</p>
+    </section>
+  )
+}
