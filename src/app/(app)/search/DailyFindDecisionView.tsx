@@ -129,6 +129,20 @@ export function EditorialDecisionCard({ brief, garments, language, onRefresh }: 
           <p className={styles.eyebrow}>{copy[brief.occasion]}</p>
           <h2 id="daily-find-decision">{headline}</h2>
           <p>{detail}</p>
+          {brief.personalization && <div className="mt-4 rounded-lg border border-current/20 p-3 text-sm">
+            <p className={styles.eyebrow}>{language === 'ar' ? 'اختيار مخصص بواسطة Gemini' : 'GEMINI PERSONALIZED EDIT'}</p>
+            <p className="mt-2">{(language === 'ar' ? {
+              STYLE_ALIGNMENT: 'تم اختيار هذه التوصية بناءً على تفضيلات أسلوبك.',
+              VERSATILITY: 'تم اختيار هذه التوصية لإمكانية تنسيقها مع قطعك.',
+              OCCASION_FIT: 'تم اختيار هذه التوصية لتناسب المناسبة المحددة.',
+              USE_WHAT_YOU_OWN: 'تم اختيار التنسيق من قطعك بدلاً من الشراء.',
+            } : {
+              STYLE_ALIGNMENT: 'Selected with your Fashion DNA in mind.',
+              VERSATILITY: 'Selected for versatility with your wardrobe.',
+              OCCASION_FIT: 'Selected for your chosen occasion.',
+              USE_WHAT_YOU_OWN: 'Selected to make better use of what you own.',
+            })[brief.personalization.reason]}</p>
+          </div>}
           {brief.sample.looks.length > 0 && <PurchaseImpact brief={brief} copy={copy} number={number} />}
           <DecisionFeedbackActions copy={copy} onRefresh={onRefresh} adding={brief.nextInput === 'CONFIRM_GARMENTS'} />
         </div>
