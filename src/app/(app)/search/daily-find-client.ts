@@ -1,5 +1,11 @@
 import { gaps, occasions, type Gap, type Occasion } from '@/src/lib/stylist/intent'
 
+import { DAILY_FIND_VERSION, type DailyFindDecision } from '@/src/lib/wardrobe-intelligence/contracts'
+import { DAILY_FIND_FEEDBACK_HEADER, DAILY_FIND_FEEDBACK_VERSION, parseDailyFindFeedback,
+  type DailyFindFeedbackRequest, type DailyFindFeedbackResponse } from '@/src/lib/wardrobe-intelligence/feedback-contract'
+
+export type FeedbackReference = Pick<DailyFindFeedbackRequest, 'version' | 'decisionId' | 'wardrobeRevision'>
+
 type PayloadObject = Record<string, unknown>
 
 export type LookSample = {
@@ -19,7 +25,8 @@ type PurchaseBrief = {
 
 // Presentation model only. The wire shape remains owned by wardrobe-intelligence/contracts.ts.
 export type EditorialBrief = {
-  verdict: 'BUY' | 'RESTYLE' | 'NO_BUY' | 'NEED_MORE_DATA'
+  verdict: DailyFindDecision['decision']
+  feedback?: FeedbackReference
   reason: string
   nextInput?: string
   occasion: Occasion
@@ -58,7 +65,7 @@ function readSample(value: unknown): LookSample | null {
 
 export function toEditorialBrief(value: unknown): EditorialBrief | null {
   const data = object(value)
-  if (!data || data.version !== 1 || typeof data.reason !== 'string'
+  if (!data || data.version !== DAILY_FIND_VERSION || typeof data.reason !== 'string'
     || !occasions.includes(data.occasion as Occasion)) return null
   const owned = readSample(data.ownedEvidence)
   const limit = object(data.budget)?.maximum
@@ -120,6 +127,28 @@ export async function requestDailyFind(
     case 403: return { problem: 'request' }
   }
   if (!response.ok) return { problem: 'unavailable' }
-  const brief = toEditorialBrief(await response.json().catch(() => null))
-  return brief ? { brief } : { problem: 'unavailable' }
+  const wire: unknown = await response.json().catch(() => null)
+  const brief = toEditorialBrief(wire)
+  if (!brief) return { problem: 'unavailable' }
+  const identity = object(wire)
+  if (identity && response.headers.get(DAILY_FIND_FEEDBACK_HEADER) === String(DAILY_FIND_FEEDBACK_VERSION)) {
+    const parsed = parseDailyFindFeedback({
+      version: DAILY_FIND_FEEDBACK_VERSION, decisionId: identity.decisionId,
+      wardrobeRevision: identity.wardrobeRevision, event: 'decision_viewed',
+    })
+    if (parsed) brief.feedback = { version: parsed.version, decisionId: parsed.decisionId, wardrobeRevision: parsed.wardrobeRevision }
+  }
+  return { brief }
+}
+
+export async function submitDailyFindFeedback(input: DailyFindFeedbackRequest): Promise<boolean> {
+  const response = await fetch('/api/wardrobe/intelligence/feedback', {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(10_000),
+    body: JSON.stringify(input),
+  })
+  if (!response.ok) return false
+  const result = object(await response.json().catch(() => null)) as Partial<DailyFindFeedbackResponse> | undefined
+  return result?.version === DAILY_FIND_FEEDBACK_VERSION && typeof result.eventId === 'string'
+    && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(result.eventId)
 }

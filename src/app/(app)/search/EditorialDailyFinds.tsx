@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { ArrowUpRight, ChevronDown, LoaderCircle } from 'lucide-react'
 import type { WardrobeItem } from '@/src/lib/outfit/engine'
 import type { Occasion } from '@/src/lib/stylist/intent'
+import DailyFindFeedback from './DailyFindFeedback'
 import { EditorialDecisionCard } from './DailyFindDecisionView'
 import { requestDailyFind, type DailyFindProblem, type EditorialBrief } from './daily-find-client'
 import { editorialCopy, type EditorialLanguage } from './daily-find-copy'
@@ -112,9 +113,13 @@ export default function EditorialDailyFinds({ enabled, initialBudget, initialLan
               {status.problem === 'sign-in' && <Link href="/login">{copy.login}</Link>}
             </section>
           )}
-          {status.state === 'result' && <EditorialDecisionCard
+          {status.state === 'result' && <>
+          <EditorialDecisionCard
             brief={status.brief} garments={status.garments} language={language} onRefresh={() => form.current?.requestSubmit()}
-          />}
+          />
+          {status.brief.feedback && <DailyFindFeedback key={status.brief.feedback.decisionId}
+            reference={status.brief.feedback} verdict={status.brief.verdict} language={language} />}
+        </>}
         </div>
         <span className="sr-only" role="status">
           {loading ? copy.loading : status.state === 'problem' ? copy[status.problem]

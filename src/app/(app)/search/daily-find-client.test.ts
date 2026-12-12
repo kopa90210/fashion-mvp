@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { requestDailyFind, toEditorialBrief } from './daily-find-client'
+import { requestDailyFind, submitDailyFindFeedback, toEditorialBrief } from './daily-find-client'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -47,5 +47,37 @@ describe('Daily Finds client boundary', () => {
   it('rejects legacy results and unknown contract versions', () => {
     expect(toEditorialBrief({ status: 'shop', looks: [] })).toBeNull()
     expect(toEditorialBrief({ ...unknown, version: 2 })).toBeNull()
+  })
+})
+
+describe('integrated decision and feedback contracts', () => {
+  it('renders each reviewed backend verdict', async () => {
+    const { dailyFindFixtures } = await import('@/src/lib/wardrobe-intelligence/fixtures')
+    expect(Object.values(dailyFindFixtures).map(value => toEditorialBrief(value)?.verdict))
+      .toEqual(['BUY', 'RESTYLE', 'NO_BUY', 'NEED_MORE_DATA'])
+  })
+
+  it('offers feedback only after the receipt header and authentic decision identifiers', async () => {
+    const identity = { decisionId: 'a'.repeat(64), wardrobeRevision: 'b'.repeat(64) }
+    const body = { ...unknown, ...identity }
+    const available = vi.fn()
+      .mockResolvedValueOnce(Response.json(body, { headers: { 'Daily-Find-Feedback-Version': '1' } }))
+      .mockResolvedValueOnce(Response.json(body))
+      .mockResolvedValueOnce(Response.json(unknown, { headers: { 'Daily-Find-Feedback-Version': '1' } }))
+    vi.stubGlobal('fetch', available)
+    expect(await requestDailyFind({}, 'key')).toMatchObject({ brief: { feedback: { version: 1, ...identity } } })
+    expect(await requestDailyFind({}, 'key')).not.toHaveProperty('brief.feedback')
+    expect(await requestDailyFind({}, 'key')).not.toHaveProperty('brief.feedback')
+  })
+
+  it('requires a real successful event response before showing feedback as recorded', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(Response.json({ version: 1 }))
+      .mockResolvedValueOnce(Response.json({ version: 1, eventId: '11111111-1111-4111-8111-111111111111' })))
+    const event = { version: 1, decisionId: 'a'.repeat(64), wardrobeRevision: 'b'.repeat(64), event: 'helpful' } as const
+    await expect(submitDailyFindFeedback(event)).resolves.toBe(false)
+    await expect(submitDailyFindFeedback(event)).resolves.toBe(false)
+    await expect(submitDailyFindFeedback(event)).resolves.toBe(true)
   })
 })

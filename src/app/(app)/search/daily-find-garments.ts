@@ -2,7 +2,7 @@
 
 import { createClient } from '@/src/lib/supabase/server'
 import { signedOwnedPrivatePreviewUrl } from '@/src/lib/media/private-media'
-import { isAuthorizedPilot, isQaMode } from '@/src/lib/config/environment'
+import { pilotFeatureEnabled } from '@/src/lib/config/pilot'
 import { normalizeWardrobeItem } from '@/src/lib/wardrobe/normalize'
 import type { WardrobeItem } from '@/src/lib/outfit/engine'
 
@@ -21,7 +21,7 @@ function localOrWardrobeImage(value: unknown): string | null {
 
 /** Resolve only requested, currently confirmed garments using the session's ownership rules. */
 export async function readEvidenceGarments(itemIds: readonly string[]): Promise<WardrobeItem[]> {
-  if (process.env.ENABLE_DAILY_FIND !== 'true' || !isAuthorizedPilot(process.env) || isQaMode(process.env)) return []
+  if (!pilotFeatureEnabled('ENABLE_DAILY_FIND')) return []
   if (!Array.isArray(itemIds) || itemIds.length > 60
     || !itemIds.every(id => typeof id === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))) return []
   if (!itemIds.length) return []

@@ -3,6 +3,7 @@ import { PILOT_BRANCH, STAGING_URL } from '@/src/lib/config/environment'
 import { readEvidenceGarments } from './daily-find-garments'
 
 const mock = vi.hoisted(() => ({ client: vi.fn(), preview: vi.fn() }))
+vi.mock('server-only', () => ({}))
 vi.mock('@/src/lib/supabase/server', () => ({ createClient: mock.client }))
 vi.mock('@/src/lib/media/private-media', () => ({ signedOwnedPrivatePreviewUrl: mock.preview }))
 
