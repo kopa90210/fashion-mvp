@@ -6,6 +6,7 @@ import { reserveStylistQuota } from '@/src/lib/stylist/quota'
 import { targets,type Target } from '@/src/lib/stylist/wardrobe-intelligence'
 import { meteredWardrobe } from '@/src/lib/stylist/metered-wardrobe'
 import { gaps, occasions, type Gap, type Occasion } from '@/src/lib/stylist/intent'
+import { personalizeDailyFind } from '@/src/lib/wardrobe-intelligence/metered-personalization'
 import { decideDailyFind, type DailyFindInput } from '@/src/lib/wardrobe-intelligence/decision'
 
 import { DAILY_FIND_FEEDBACK_HEADER, DAILY_FIND_FEEDBACK_VERSION } from '@/src/lib/wardrobe-intelligence/feedback-contract'
@@ -50,13 +51,18 @@ export async function POST(request:Request){
   if(!await reserveStylistQuota(user.id,'api_hourly'))return respond({error:'Hourly limit reached'},429)
   if (dailyFind) {
     const evidence = await loadDailyFindWardrobe(supabase, user.id)
-    const decision = decideDailyFind(evidence, dailyFind)
-    if (!pilotFeatureEnabled('ENABLE_DAILY_FIND_FEEDBACK')) return respond(decision)
+    const base = decideDailyFind(evidence, dailyFind)
+    const selected = pilotFeatureEnabled('ENABLE_DAILY_FIND_GEMINI')
+      ? await personalizeDailyFind(user.id, evidence, dailyFind, base)
+      : { decision: base, personalization: { source: 'rules' as const } }
+    const decision = selected.decision
+    const payload = { ...decision, personalization: selected.personalization }
+    if (!pilotFeatureEnabled('ENABLE_DAILY_FIND_FEEDBACK')) return respond(payload)
     try {
       await registerDailyFindReceipt(user.id, decision)
-      return respond(decision, 200, { [DAILY_FIND_FEEDBACK_HEADER]: String(DAILY_FIND_FEEDBACK_VERSION) })
+      return respond(payload, 200, { [DAILY_FIND_FEEDBACK_HEADER]: String(DAILY_FIND_FEEDBACK_VERSION) })
     } catch {
-      return respond(decision)
+      return respond(payload)
     }
   }
   const context=await loadStylistWardrobe(supabase,user.id)
