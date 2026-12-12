@@ -5,8 +5,20 @@ import { occasions, type Occasion, type Collection } from '@/src/lib/stylist/int
 import { reserveStylistQuota } from '@/src/lib/stylist/quota'
 import { loadDailyFindWardrobe } from '@/src/lib/stylist/wardrobe'
 import { discoverRetailerLeads, discoveryEnabled } from '@/src/lib/stylist/product-discovery'
+import { verifyRetailerOffers } from '@/src/lib/stylist/retailer-verification'
 import { decideDailyFind } from '@/src/lib/wardrobe-intelligence/decision'
 import { isSameOrigin, readIntelligenceInput, respondIntelligence as respond } from '../request'
+
+function matchesSpecification(title: string, spec: { subtype: string; color: string | null; material: string | null }) {
+  const tokens = title.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/)
+  const normalize = (word: string) => word.replace(/s$/, '').replace(/^gray$/, 'grey')
+  const text = tokens.map(normalize).join(' ')
+  return [spec.subtype, spec.color, spec.material].every(value => {
+    if (!value) return true
+    const phrase = value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().split(/\s+/).map(normalize).join(' ')
+    return Boolean(phrase) && (' ' + text + ' ').includes(' ' + phrase + ' ')
+  })
+}
 
 export async function POST(request: Request) {
   try {
@@ -36,11 +48,21 @@ export async function POST(request: Request) {
     // Reuse the existing paid-discovery allowance; no Gemini call is made here.
     if (!await reserveStylistQuota(user.id, 'gemini_daily')) return respond({ error: 'Daily discovery limit reached' }, 429)
     const spec = decision.specification
-    const result = await discoverRetailerLeads({
-      mode: 'shop', occasion: decision.occasion, role: spec.role, budget: maximumBudgetEgp,
-    }, collection as Collection, fetch, { subtype: spec.subtype, color: spec.color, material: spec.material })
-    // Search leads are not verified offers. Never return invented prices, images or stock.
-    return respond({ status: result.status, leads: result.leads.map(({ title, url, retailer }) => ({ title, url, retailer })) })
+    const intent = { mode: 'shop' as const, occasion: decision.occasion, role: spec.role, budget: maximumBudgetEgp }
+    const result = await discoverRetailerLeads(intent, collection as Collection, fetch,
+      { subtype: spec.subtype, color: spec.color, material: spec.material })
+    if (result.status !== 'ok') return respond({ status: result.status, leads: [] })
+    // Exact specification evidence must be present in the product title; unknowns are not matches.
+    const matching = result.leads.filter(lead => matchesSpecification(lead.title, spec))
+    const checked = await verifyRetailerOffers(matching, intent, collection as Collection)
+    const products = new Map(checked.products.filter(product => matchesSpecification(product.title, spec))
+      .map(product => [product.url, product]))
+    return respond({ status: 'ok', leads: checked.leads.map(({ title, url, retailer }) => {
+      const product = products.get(url)
+      return { title, url, retailer, offer: product ? {
+        title: product.title, priceEgp: product.priceEgp, checkedAt: product.checkedAt,
+      } : null }
+    }) })
   } catch {
     return respond({ error: 'Retailer discovery unavailable' }, 503)
   }
