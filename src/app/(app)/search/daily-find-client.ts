@@ -27,6 +27,8 @@ type PurchaseBrief = {
 export type EditorialBrief = {
   verdict: DailyFindDecision['decision']
   feedback?: FeedbackReference
+  retailerDecisionId?: string
+  personalization?: { source: 'gemini'; reason: 'STYLE_ALIGNMENT' | 'VERSATILITY' | 'OCCASION_FIT' | 'USE_WHAT_YOU_OWN' }
   reason: string
   nextInput?: string
   occasion: Occasion
@@ -131,6 +133,17 @@ export async function requestDailyFind(
   const brief = toEditorialBrief(wire)
   if (!brief) return { problem: 'unavailable' }
   const identity = object(wire)
+  const personalization = object(identity?.personalization)
+  const reason = personalization?.reason
+  if (personalization?.source === 'gemini' && (reason === 'STYLE_ALIGNMENT' || reason === 'VERSATILITY' ||
+      reason === 'OCCASION_FIT' || reason === 'USE_WHAT_YOU_OWN') &&
+      (brief.verdict === 'BUY' || brief.verdict === 'RESTYLE') &&
+      (reason === 'USE_WHAT_YOU_OWN') === (brief.verdict === 'RESTYLE')) {
+    brief.personalization = { source: 'gemini', reason }
+  }
+  if (brief.verdict === 'BUY' && typeof identity?.decisionId === 'string' && /^[a-f0-9]{64}$/.test(identity.decisionId)) {
+    brief.retailerDecisionId = identity.decisionId
+  }
   if (identity && response.headers.get(DAILY_FIND_FEEDBACK_HEADER) === String(DAILY_FIND_FEEDBACK_VERSION)) {
     const parsed = parseDailyFindFeedback({
       version: DAILY_FIND_FEEDBACK_VERSION, decisionId: identity.decisionId,

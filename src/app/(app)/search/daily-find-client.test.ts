@@ -70,6 +70,19 @@ describe('integrated decision and feedback contracts', () => {
     expect(await requestDailyFind({}, 'key')).not.toHaveProperty('brief.feedback')
   })
 
+
+  it('exposes a retailer decision identity only for a real BUY response', async () => {
+    const { dailyFindFixtures } = await import('@/src/lib/wardrobe-intelligence/fixtures')
+    const decisionId = 'c'.repeat(64)
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(Response.json({ ...dailyFindFixtures.buy, decisionId }))
+      .mockResolvedValueOnce(Response.json(dailyFindFixtures.buy))
+      .mockResolvedValueOnce(Response.json({ ...dailyFindFixtures.restyle, decisionId })))
+    expect(await requestDailyFind({}, 'key')).toMatchObject({ brief: { retailerDecisionId: decisionId } })
+    expect(await requestDailyFind({}, 'key')).not.toHaveProperty('brief.retailerDecisionId')
+    expect(await requestDailyFind({}, 'key')).not.toHaveProperty('brief.retailerDecisionId')
+  })
+
   it('requires a real successful event response before showing feedback as recorded', async () => {
     vi.stubGlobal('fetch', vi.fn()
       .mockResolvedValueOnce(new Response(null, { status: 503 }))

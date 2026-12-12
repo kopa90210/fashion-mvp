@@ -14,7 +14,7 @@ export function WardrobeMultiplier({ sample, purchase, copy, number }: {
 }) {
   return (
     <dl className={styles.multiplier}>
-      <div><dt>{purchase?.layered ? copy.variants : copy.validated}</dt><dd>{number.format(sample.looks.length)}</dd></div>
+      <div><dt>{purchase?.layered ? copy.variants : copy.validated}</dt><dd>{purchase && !purchase.layered ? '+' : ''}{number.format(sample.looks.length)}</dd></div>
       <div><dt>{copy.evaluated}</dt><dd>{number.format(sample.reviewed)}</dd></div>
     </dl>
   )
@@ -25,7 +25,7 @@ export function GarmentSpecificationCard({ purchase, language }: { purchase: Pur
   return (
     <aside className={styles.spec}>
       <p className={styles.eyebrow}>{copy.hypothetical}</p>
-      <h3 dir="auto">{garmentLabel(purchase.cut, language)}</h3>
+      <h3 dir="auto">{[purchase.shade, purchase.cut].filter((value): value is string => Boolean(value)).map(value => garmentLabel(value, language)).join(' ')}</h3>
       <dl>
         <div><dt>{copy.shade}</dt><dd dir="auto">{purchase.shade ? garmentLabel(purchase.shade, language) : copy.flexible}</dd></div>
         <div><dt>{copy.material}</dt><dd dir="auto">{purchase.fabric ? garmentLabel(purchase.fabric, language) : copy.flexible}</dd></div>
@@ -53,7 +53,7 @@ export function OutfitEvidenceCanvas({ brief, garments, language, number }: {
   if (!brief.sample.looks.length) return null
   return (
     <section className={styles.evidence} aria-labelledby="daily-find-evidence">
-      <h2 id="daily-find-evidence">{copy.outfitExamples}</h2>
+      <h2 id="daily-find-evidence">{brief.purchase ? (language === 'ar' ? 'قطعة واحدة، تنسيقات جديدة' : 'One addition. New ways to wear.') : copy.outfitExamples}</h2>
       <div className={styles.lookGrid}>
         {brief.sample.looks.map((ids, index) => {
           const items = ids.flatMap(id => byId.get(id) ?? [])
@@ -129,6 +129,20 @@ export function EditorialDecisionCard({ brief, garments, language, onRefresh }: 
           <p className={styles.eyebrow}>{copy[brief.occasion]}</p>
           <h2 id="daily-find-decision">{headline}</h2>
           <p>{detail}</p>
+          {brief.personalization && <div className="mt-4 rounded-lg border border-current/20 p-3 text-sm">
+            <p className={styles.eyebrow}>{language === 'ar' ? 'اختيار مخصص بواسطة Gemini' : 'GEMINI PERSONALIZED EDIT'}</p>
+            <p className="mt-2">{(language === 'ar' ? {
+              STYLE_ALIGNMENT: 'تم اختيار هذه التوصية بناءً على تفضيلات أسلوبك.',
+              VERSATILITY: 'تم اختيار هذه التوصية لإمكانية تنسيقها مع قطعك.',
+              OCCASION_FIT: 'تم اختيار هذه التوصية لتناسب المناسبة المحددة.',
+              USE_WHAT_YOU_OWN: 'تم اختيار التنسيق من قطعك بدلاً من الشراء.',
+            } : {
+              STYLE_ALIGNMENT: 'Selected with your Fashion DNA in mind.',
+              VERSATILITY: 'Selected for versatility with your wardrobe.',
+              OCCASION_FIT: 'Selected for your chosen occasion.',
+              USE_WHAT_YOU_OWN: 'Selected to make better use of what you own.',
+            })[brief.personalization.reason]}</p>
+          </div>}
           {brief.sample.looks.length > 0 && <PurchaseImpact brief={brief} copy={copy} number={number} />}
           <DecisionFeedbackActions copy={copy} onRefresh={onRefresh} adding={brief.nextInput === 'CONFIRM_GARMENTS'} />
         </div>
