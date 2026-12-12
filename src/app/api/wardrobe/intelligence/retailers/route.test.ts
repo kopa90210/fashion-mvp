@@ -5,11 +5,13 @@ import { decideDailyFind } from '@/src/lib/wardrobe-intelligence/decision'
 import { tops, shoes } from '@/src/lib/wardrobe-intelligence/test-wardrobe'
 import { POST } from './route'
 
-const mocks = vi.hoisted(() => ({ client: vi.fn(), quota: vi.fn(), wardrobe: vi.fn() }))
+const mocks = vi.hoisted(() => ({ client: vi.fn(), quota: vi.fn(), wardrobe: vi.fn(), verify: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/src/lib/supabase/server', () => ({ createClient: mocks.client }))
 vi.mock('@/src/lib/stylist/quota', () => ({ reserveStylistQuota: mocks.quota }))
 vi.mock('@/src/lib/stylist/wardrobe', () => ({ loadDailyFindWardrobe: mocks.wardrobe }))
+
+vi.mock('@/src/lib/stylist/retailer-verification', () => ({ verifyRetailerOffers: mocks.verify }))
 
 const evidence = buildWardrobeEvidence('eval-owner', [...tops, ...shoes], null)
 const decision = decideDailyFind(evidence, { occasion: 'work', maximumBudgetEgp: 1500 })
@@ -29,22 +31,28 @@ beforeEach(() => {
   mocks.client.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: 'eval-owner' } } }) } })
   mocks.quota.mockResolvedValue(true)
   mocks.wardrobe.mockResolvedValue(evidence)
+  mocks.verify.mockImplementation(async leads => ({ leads, products: [] }))
 })
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.resetAllMocks() })
 
 describe('Daily Finds retailer search', () => {
   it('searches both allowed domains with one bounded request, without leaking wardrobe identity', async () => {
     expect(decision.decision).toBe('BUY')
+    if (decision.decision !== 'BUY') throw new Error('Expected BUY fixture')
+    const title = ['Men', decision.specification.color, decision.specification.subtype].filter(Boolean).join(' ')
     const network = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ results: [
-      { title: 'Men Chinos', url: 'https://www.defacto.com.eg/en-eg/men-chinos-123456', priceEgp: 99 },
-      { title: 'Men Trousers', url: 'https://www.lcwaikiki.eg/en-eg/men-trousers-123457', stock: 'in_stock' },
-      { title: 'Men Trousers', url: 'https://foreign.example/men-trousers-123458' },
+      { title, url: 'https://www.defacto.com.eg/en-eg/men-chinos-123456', priceEgp: 99 },
+      { title, url: 'https://www.lcwaikiki.eg/en-eg/men-trousers-123457', stock: 'in_stock' },
+      { title, url: 'https://foreign.example/men-trousers-123458' },
+      { title: 'Men green jeans', url: 'https://www.defacto.com.eg/en-eg/men-jeans-123459' },
     ] })))
     const res = await POST(request())
     expect(res.status).toBe(200)
     const result = await res.json()
     expect(result.status).toBe('ok')
     expect(result.leads).toHaveLength(2)
+    expect(result.leads.every((lead: { offer: unknown }) => lead.offer === null)).toBe(true)
+    expect(mocks.verify).toHaveBeenCalledTimes(1)
     expect(JSON.stringify(result)).not.toMatch(/priceEgp|in_stock|foreign.example/)
     expect(network).toHaveBeenCalledTimes(1)
     const [url, options] = network.mock.calls[0]
