@@ -23,6 +23,7 @@ from typing import Any, Callable
 from urllib.parse import quote
 
 import httpx
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from fastapi import HTTPException
 from groq import Groq
 from ai_service.config import Settings, get_settings
@@ -450,6 +451,29 @@ def run_worker_loop(
             shutdown.event.wait(poll_seconds)
 
 
+def start_health_server(port: int, ready: threading.Event, shutdown: ShutdownController) -> ThreadingHTTPServer:
+    """Expose only operational readiness; never expose job or credential data."""
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path not in ("/", "/health", "/healthz"):
+                self.send_error(404)
+                return
+            healthy = ready.is_set() and not shutdown.requested
+            body = b'{"status":"ok"}' if healthy else b'{"status":"not_ready"}'
+            self.send_response(200 if healthy else 503)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run bounded StyleGraph AI jobs")
     parser.add_argument("--once", action="store_true")
@@ -496,13 +520,20 @@ def main() -> None:
     def mark_success() -> None:
         health.last_success_at = utc_now()
 
+    ready = threading.Event()
+    health_server = None
+
     def process_next() -> bool:
-        return process_one(
+        processed = process_one(
             db, worker_id, service, vision_client, vision_model, settings, outfit_provider,
             on_claim=mark_claim, on_success=mark_success,
         )
+        ready.set()
+        return processed
 
     try:
+        if not args.once and os.environ.get('PORT'):
+            health_server = start_health_server(int(os.environ['PORT']), ready, shutdown)
         run_worker_loop(
             process_next, shutdown, health,
             poll_seconds=args.poll_seconds,
@@ -510,6 +541,10 @@ def main() -> None:
             once=args.once,
         )
     finally:
+        ready.clear()
+        if health_server is not None:
+            health_server.shutdown()
+            health_server.server_close()
         db.close()
         log_worker_event("WORKER_STOPPED", worker_id=worker_id)
 
