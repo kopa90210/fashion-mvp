@@ -1,0 +1,15 @@
+.mobileSlot, .responsiveSlot {
+  position: absolute;
+  left: var(--flatlay-x);
+  top: var(--flatlay-y);
+  width: var(--flatlay-width);
+  height: var(--flatlay-height);
+}
+@media (min-width: 640px) {
+  .responsiveSlot {
+    left: var(--flatlay-x-desktop);
+    top: var(--flatlay-y-desktop);
+    width: var(--flatlay-width-desktop);
+    height: var(--flatlay-height-desktop);
+  }
+}
