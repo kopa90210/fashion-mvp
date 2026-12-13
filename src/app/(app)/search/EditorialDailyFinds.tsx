@@ -78,7 +78,7 @@ export default function EditorialDailyFinds({ enabled, initialBudget, initialLan
           </div>
         </header>
         <form ref={form} onSubmit={run}>
-          <details className={styles.preferences}>
+          <details className={styles.preferences} open={status.state === 'idle'}>
             <summary>
               <span>{copy.preferences}</span>
               <span className={styles.summaryValue}>{amount === undefined ? copy.noLimit : currency.format(amount)}</span>
@@ -118,7 +118,7 @@ export default function EditorialDailyFinds({ enabled, initialBudget, initialLan
           <EditorialDecisionCard
             brief={status.brief} garments={status.garments} language={language} onRefresh={() => form.current?.requestSubmit()}
           />
-          <DailyFindRetailers key={status.brief.retailerDecisionId ?? 'no-retailer'} brief={status.brief} language={language} />
+          <DailyFindRetailers key={status.brief.retailerDecisionId ?? JSON.stringify([status.brief.verdict, status.brief.occasion, status.brief.limit])} brief={status.brief} language={language} />
           {status.brief.feedback && <DailyFindFeedback key={status.brief.feedback.decisionId}
             reference={status.brief.feedback} verdict={status.brief.verdict} language={language} />}
         </>}
