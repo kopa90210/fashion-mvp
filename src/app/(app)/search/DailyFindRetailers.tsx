@@ -39,34 +39,37 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
   const pending = useRef<AbortController | null>(null)
   useEffect(() => () => pending.current?.abort(), [])
   const ar = language === 'ar'
-  const budget = brief.limit
+  const [exploreBudget, setExploreBudget] = useState(brief.limit?.toString() ?? '')
+  const buy = brief.verdict === 'BUY' && !!brief.retailerDecisionId && !!brief.limit
+  const budget = buy ? brief.limit : Number(exploreBudget)
+  const validBudget = typeof budget === 'number' && Number.isInteger(budget) && budget > 0 && budget <= 100000
   async function search() {
-    if (pending.current || !collection || !budget || !brief.retailerDecisionId || status === 'ok') return
+    if (pending.current || !collection || !validBudget || !budget || status === 'ok') return
     const controller = new AbortController()
     pending.current = controller
     setStatus('loading')
     setLeads([])
     try {
-      const res = await fetch('/api/wardrobe/intelligence/retailers', {
+      const res = await fetch(buy ? '/api/wardrobe/intelligence/retailers' : '/api/stylist', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ occasion: brief.occasion, maximumBudgetEgp: budget, collection, decisionId: brief.retailerDecisionId }),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(buy ? 25000 : 90000)]),
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
+        body: JSON.stringify(buy ? { occasion: brief.occasion, maximumBudgetEgp: budget, collection, decisionId: brief.retailerDecisionId } : { view: 'ask', question: 'Shop for a useful wardrobe addition for ' + (brief.occasion === 'going-out' ? 'going out' : brief.occasion), collection, budget }),
       })
       const data = await res.json()
       if (controller.signal.aborted) return
-      if (!res.ok || data?.status !== 'ok') { setStatus('error'); return }
-      setLeads(readLeads(data.leads, budget))
+      if (!res.ok || (buy ? data?.status !== 'ok' : data?.discovery?.status !== 'ok')) { setStatus('error'); return }
+      setLeads(readLeads(buy ? data.leads : data?.discovery?.leads, budget))
       setStatus('ok')
     } catch { if (!controller.signal.aborted) setStatus('error') }
     finally { if (pending.current === controller) pending.current = null }
   }
-  if (brief.verdict !== 'BUY' || !brief.retailerDecisionId) return null
+  if (brief.verdict === 'NEED_MORE_DATA' || brief.limit === 0) return null
   return (
     <section className={styles.evidence} aria-labelledby="daily-retailer-heading">
       <p className={styles.eyebrow}>{ar ? 'من الفكرة إلى المتجر' : 'FROM WARDROBE TO STORE'}</p>
-      <h2 id="daily-retailer-heading">{ar ? 'اعثر على القطعة المناسبة' : 'Find your missing piece'}</h2>
-      <p>{ar ? 'نبحث عن القطعة المقترحة وفقًا لخزانتك والمناسبة والميزانية لدى متجرين في مصر، ونوضح العروض التي تم التحقق منها.' : 'Search both retailers using your wardrobe’s proposed garment, occasion and budget. Offers are labeled separately when verified.'}</p>
+      <h2 id="daily-retailer-heading">{buy ? (ar ? 'اعثر على القطعة المناسبة' : 'Find your missing piece') : (ar ? 'اكتشف ما يناسب أسلوبك' : 'Discover your style')}</h2>
+      <p>{buy ? (ar ? 'نبحث عن القطعة المقترحة لدى متجرين في مصر.' : 'Find the proposed garment at two Egyptian retailers.') : (ar ? 'استكشف منتجات تناسب خزانتك دون أن يعني ذلك أنك تحتاج للشراء.' : 'Optional wardrobe-aware exploration, not a recommendation to buy.')}</p>
       <div className={styles.lookGrid}>
         {Object.entries(brands).map(([host, name]) => (
           <article key={host} className={styles.look}>
@@ -85,8 +88,9 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
           </article>
         ))}
       </div>
-      {!budget ? <p>{ar ? 'حدّد ميزانية أكبر من صفر ثم حدّث قرارك للبحث.' : 'Set a positive budget and refresh your decision to search.'}</p> :
+      {buy && !validBudget ? <p>{ar ? 'حدّد ميزانية أكبر من صفر ثم حدّث قرارك للبحث.' : 'Set a positive budget and refresh your decision to search.'}</p> :
         <div className="mt-4 space-y-3">
+          {!buy && <label className="block">{ar ? "الميزانية بالجنيه" : "Budget (EGP)"}<input type="number" min="1" max="100000" step="1" value={exploreBudget} onChange={event => setExploreBudget(event.target.value)} disabled={status === "loading" || status === "ok"} className="ms-2 min-h-11 rounded-lg border bg-transparent px-2" /></label>}
           <label className="block">
             {ar ? 'مجموعة الملابس' : 'Shopping collection'}
             <select className="ms-2 min-h-11 rounded-lg border bg-transparent px-2" value={collection}
@@ -99,7 +103,7 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
               <option value="feminine">{ar ? 'نسائي' : 'Women’s'}</option>
             </select>
           </label>
-          <button type="button" className={styles.primary} disabled={!collection || status === 'loading' || status === 'ok'} onClick={() => void search()}>
+          <button type="button" className={styles.primary} disabled={!collection || !validBudget || status === 'loading' || status === 'ok'} onClick={() => void search()}>
             {status === 'loading' ? (ar ? 'جارٍ البحث…' : 'Searching both brands…') :
               status === 'error' ? (ar ? 'حاول مجددًا' : 'Retry search') : (ar ? 'ابحث في المتجرين' : 'Search both brands')}
           </button>
