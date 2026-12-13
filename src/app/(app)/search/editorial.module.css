@@ -210,3 +210,8 @@
 }
 
 .surface { --sg-bg: #f7f4ef; --sg-paper: #fffdfa; --sg-ink: #1d1b18; --sg-ink-muted: #6d6257; --sg-olive: #1d1b18; --sg-olive-ink: #fffdfa; --sg-olive-soft: #eee7dd; --sg-border: #d8cec2; --sg-focus: #1d1b18; color-scheme: light; }
+
+.multiplier { grid-template-columns: minmax(0, 1fr); }
+.evidence > p { color: var(--sg-ink-muted); font-size: .875rem; margin-block-end: .75rem; }
+.evidence > div + p[role=status] { margin-block-start: .75rem; }
+.surface { overflow-wrap: anywhere; }
