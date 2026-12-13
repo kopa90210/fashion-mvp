@@ -71,7 +71,7 @@ export default function EditorialDailyFinds({ enabled, initialBudget, initialLan
     <div className={styles.surface} lang={language} dir={language === 'ar' ? 'rtl' : 'ltr'}>
       <main className={styles.page}>
         <header className={styles.masthead}>
-          <div><p className={styles.eyebrow}>{language === 'ar' ? 'اختيارات من أجلك' : 'YOUR PERSONAL EDIT'}</p><h1>{copy.title}</h1><p>{copy.subtitle}</p></div>
+          <div><h1>{copy.title}</h1><p>{copy.subtitle}</p></div>
           <div className={styles.languages} role="group" aria-label={copy.language}>
             <button type="button" lang="en" aria-pressed={language === 'en'} onClick={() => setLanguage('en')}>EN</button>
             <button type="button" lang="ar" aria-pressed={language === 'ar'} onClick={() => setLanguage('ar')}>العربية</button>
@@ -106,7 +106,7 @@ export default function EditorialDailyFinds({ enabled, initialBudget, initialLan
           )}
         </form>
         <div aria-busy={loading}>
-          {status.state === 'idle' && <section className={styles.empty}><p className={styles.eyebrow}>{language === 'ar' ? 'دولابك أولاً' : 'WARDROBE FIRST'}</p><h2>{language === 'ar' ? 'قطعة واحدة، إمكانيات أكثر' : 'One piece. More possibilities.'}</h2><p>{copy.start}</p><p>{language === 'ar' ? 'اكتشف تنسيقات من قطعك قبل البحث عن قطعة جديدة.' : 'See what you can wear now, and discover a useful addition only when your wardrobe supports it.'}</p></section>}
+          {status.state === 'idle' && <section className={styles.empty}><h2>{language === 'ar' ? 'قطعة واحدة، إمكانيات أكثر' : 'One piece. More possibilities.'}</h2><p>{language === 'ar' ? 'اكتشف إطلالات جديدة من قطعك.' : 'Discover new looks from your own clothes.'}</p></section>}
           {status.state === 'loading' && <div className={styles.skeleton} aria-hidden="true" />}
           {status.state === 'problem' && (
             <section className={styles.empty}>
