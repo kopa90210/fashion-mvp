@@ -53,9 +53,9 @@ export function OutfitEvidenceCanvas({ brief, garments, language, number }: {
   if (!brief.sample.looks.length) return null
   return (
     <section className={styles.evidence} aria-labelledby="daily-find-evidence">
-      <h2 id="daily-find-evidence">{brief.purchase ? (language === 'ar' ? 'قطعة واحدة، تنسيقات جديدة' : 'One addition. New ways to wear.') : copy.outfitExamples}</h2>
+      <h2 id="daily-find-evidence">{brief.purchase ? (language === 'ar' ? 'قطعة واحدة، تنسيقات جديدة' : 'One addition. New ways to wear.') : (language === 'ar' ? 'أفضل إطلالاتك' : 'Your top looks')}</h2>
       <div className={styles.outfitGrid}>
-        {brief.sample.looks.map((ids, index) => {
+        {brief.sample.looks.slice(0, 3).map((ids, index) => {
           const items = ids.flatMap(id => byId.get(id) ?? [])
           const complete = items.length === ids.length
           return (
