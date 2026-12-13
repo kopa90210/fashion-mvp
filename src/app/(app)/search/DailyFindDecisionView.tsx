@@ -39,7 +39,7 @@ export function PurchaseImpact({ brief, copy, number }: { brief: EditorialBrief;
   return (
     <div className={styles.impact}>
       <WardrobeMultiplier sample={brief.sample} purchase={brief.purchase} copy={copy} number={number} />
-      <details className={styles.missing}><summary>{number.format(brief.sample.reviewed)} {copy.evaluated}</summary><p>{brief.sample.bounded ? copy.sample : copy.scope}</p></details>
+      <details className={styles.analysisDetails}><summary>{number.format(brief.sample.reviewed)} {copy.evaluated}</summary><p>{brief.sample.bounded ? copy.sample : copy.scope}</p></details>
       {brief.purchase?.checkBudget && <p>{copy.budgetCheck}</p>}
     </div>
   )
@@ -60,10 +60,10 @@ export function OutfitEvidenceCanvas({ brief, garments, language, number }: {
           const complete = items.length === ids.length
           return (
             <article key={JSON.stringify([...ids].sort())} className={styles.look}>
-              <h3>{copy.look} {number.format(index + 1)}</h3>
+              <h3 className={styles.lookLabel}>{copy.look} {number.format(index + 1)}</h3>
               
               {!brief.purchase && complete && isValidOutfitStructure(items) ? (
-                <OutfitCanvas items={items} variant="editorial" />
+                <OutfitCanvas items={items} variant="thumbnail" />
               ) : (
                 <ul className={styles.pieceGrid}>
                   {items.map(item => (
@@ -129,20 +129,7 @@ export function EditorialDecisionCard({ brief, garments, language, onRefresh }: 
           <p className={styles.eyebrow}>{copy[brief.occasion]}</p>
           <h2 id="daily-find-decision">{headline}</h2>
           <p>{detail}</p>
-          {brief.personalization && <div className="mt-4 rounded-lg border border-current/20 p-3 text-sm">
-            <p className={styles.eyebrow}>{language === 'ar' ? 'اختيار يناسب أسلوبك' : 'PERSONALIZED FOR YOU'}</p>
-            <p className="mt-2">{(language === 'ar' ? {
-              STYLE_ALIGNMENT: 'تم اختيار هذه التوصية بناءً على تفضيلات أسلوبك.',
-              VERSATILITY: 'تم اختيار هذه التوصية لإمكانية تنسيقها مع قطعك.',
-              OCCASION_FIT: 'تم اختيار هذه التوصية لتناسب المناسبة المحددة.',
-              USE_WHAT_YOU_OWN: 'تم اختيار التنسيق من قطعك بدلاً من الشراء.',
-            } : {
-              STYLE_ALIGNMENT: 'Selected with your Fashion DNA in mind.',
-              VERSATILITY: 'Selected for versatility with your wardrobe.',
-              OCCASION_FIT: 'Selected for your chosen occasion.',
-              USE_WHAT_YOU_OWN: 'Selected to make better use of what you own.',
-            })[brief.personalization.reason]}</p>
-          </div>}
+          {brief.personalization && <span className={styles.personalized}>{language === 'ar' ? 'مختار لأسلوبك' : 'Selected for you'}</span>}
           {brief.sample.looks.length > 0 && <PurchaseImpact brief={brief} copy={copy} number={number} />}
           <DecisionFeedbackActions copy={copy} onRefresh={onRefresh} adding={brief.nextInput === 'CONFIRM_GARMENTS'} />
         </div>
