@@ -21,7 +21,7 @@ export function currentRetailerVerification(verification: RetailerVerification |
 const categories = {base_layer:'shirts tops',bottom:'trousers chinos',one_piece:'dresses jumpsuits',footwear:'shoes',outerwear:'jackets coats'} as const
 export function discoveryQuery(intent:Intent,collection:Collection,criteria?:PurchaseCriteria|null):string {
  const safe=intent.role&&criteria?validateCriteria(criteria,intent.role):null
- return [collection==='masculine'?'adult men':'adult women',safe?.subtype??(intent.role?categories[intent.role]:'clothing wardrobe basics'),...(safe?[safe.color,safe.material].filter(Boolean):[]),intent.occasion,'Egypt', 'product', '-kids -boys -girls -teens', 'EGP', 'under '+intent.budget+' EGP'].join(' ')
+ return [collection==='masculine'?'men':'women', safe?.subtype??(intent.role?categories[intent.role]:'clothing'), safe?.color, 'Egypt', 'EGP'].filter(Boolean).join(' ')
 }
 export function normalizeLeads(raw:unknown, intent?:Intent, collection?:Collection):RetailerLead[] {
  if(!raw||typeof raw!=='object'||!('results' in raw)||!Array.isArray(raw.results))return []
@@ -49,8 +49,10 @@ export async function discoverRetailerLeads(intent:Intent,collection:Collection,
  try{
   const res=await fetcher('https://api.tavily.com/search',{method:'POST',redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5000),headers:{Authorization:'Bearer '+process.env.TAVILY_API_KEY,'Content-Type':'application/json'},body:JSON.stringify({query:discoveryQuery(intent,collection,criteria),search_depth:'basic',auto_parameters:false,max_results:8,include_domains:hosts,include_answer:false,include_raw_content:false})})
   if(!res.ok){console.info(JSON.stringify({event:'stylist.discovery',status:'provider_error',httpStatus:res.status}));return {status:'unavailable',leads:[]}}
-  const leads=normalizeLeads(await res.json(),intent,collection)
-  console.info(JSON.stringify({event:'stylist.discovery',status:'ok',count:leads.length}))
+  const raw: unknown = await res.json()
+  const rawCount = raw && typeof raw === 'object' && 'results' in raw && Array.isArray(raw.results) ? raw.results.length : 0
+  const leads=normalizeLeads(raw,intent,collection)
+  console.info(JSON.stringify({event:'stylist.discovery',status:'ok',rawCount,count:leads.length}))
   return {status:'ok',leads}
  }catch{console.info(JSON.stringify({event:'stylist.discovery',status:'unavailable'}));return {status:'unavailable',leads:[]}}
 }
