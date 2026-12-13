@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { useRouter } from 'next/navigation'
+import Image from 'next/image'
 import { Search, X, ChevronRight, Sparkles } from 'lucide-react'
 import GarmentCard from '@/src/components/wardrobe/GarmentCard'
 import {
@@ -10,6 +11,8 @@ import {
   getRankedPieces,
   searchPieces,
   saveWardrobeSelection,
+  finalizeOnboardingSelection,
+  addCuratedWardrobePieces,
   type PendingOwnedSelection,
 } from '@/src/app/actions/wardrobe'
 import { CATALOG_COLLECTIONS } from '@/src/lib/quiz/catalog-collection'
@@ -19,8 +22,10 @@ import { STYLE_SELECTION_COPY } from './selection-copy'
 
 const EMPTY_ITEMS: CuratedItem[] = []
 
-export default function PieceSelectionScreen({ pending, collection }: { pending: PendingOwnedSelection; collection: QuizImagePreference }) {
+export default function PieceSelectionScreen({ pending, collection,mode='onboarding',ownedIds=[] }: { pending: PendingOwnedSelection; collection: QuizImagePreference;mode?:'onboarding'|'wardrobe';ownedIds?:string[] }) {
   const router = useRouter()
+  const ownedSet=useMemo(()=>new Set(ownedIds),[ownedIds])
+  const submitLock=useRef(false)
   const selectionSteps = getSelectionSteps(collection)
   const [currentStepIndex, setCurrentStepIndex] = useState(0)
   const [selections, setSelections] = useState<Record<string, Set<string>>>(() => {
@@ -202,6 +207,7 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
   }
 
   const persistSelection = (next: Record<string, Set<string>>) => {
+    if(mode==='wardrobe')return
     const ids = Object.values(next).flatMap((set) => Array.from(set))
     saveQueue.current = saveQueue.current.then(async () => {
       const result = await saveWardrobeSelection(ids, versionRef.current)
@@ -229,9 +235,9 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
     return rawDisplayItems.filter((item) => {
       if (seen.has(item.id)) return false
       seen.add(item.id)
-      return !currentSelectedIds.has(item.id)
+      return !currentSelectedIds.has(item.id)&&!ownedSet.has(item.id)
     })
-  }, [rawDisplayItems, currentSelectedIds])
+  }, [rawDisplayItems, currentSelectedIds,ownedSet])
 
   // Move focus to adjacent card or rail action when a focused card disappears
   useEffect(() => {
@@ -266,7 +272,7 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
 
   // One-tap piece selection directly from rail
   const handleSelectPiece = (item: CuratedItem, index: number) => {
-    if (isSubmitting || currentSelectedIds.has(item.id)) return
+    if (isSubmitting || ownedSet.has(item.id)||currentSelectedIds.has(item.id)||totalSelectedCount>=100) return
 
     // If the card was focused (e.g. keyboard navigation), determine adjacent card to focus next
     const isCardFocused = document.activeElement?.id === `card-piece-${item.id}`
@@ -287,7 +293,7 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
   const handleDeselectPiece = (id: string) => {
     if (isSubmitting || !currentSelectedIds.has(id)) return
 
-    const item = itemsByCategory[currentCategory]?.find((i) => i.id === id)
+    const item = itemsByCategory[currentCategory]?.find((i) => i.id === id) ?? pending.items.find(i => i.id === id)
     const catSet = new Set(selections[currentCategory] ?? [])
     catSet.delete(id)
     const next = { ...selections, [currentCategory]: catSet }
@@ -322,6 +328,8 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
   }
 
   const handleSubmit = async () => {
+    if(submitLock.current)return
+    submitLock.current=true
     setSubmitError(null)
     setIsSubmitting(true)
 
@@ -331,13 +339,20 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
     )
 
     try {
+      if(mode==='wardrobe'){
+        await addCuratedWardrobePieces(allSelectedIds)
+        router.push('/wardrobe')
+        return
+      }
       await saveQueue.current
       const result = await saveWardrobeSelection(allSelectedIds, versionRef.current)
       versionRef.current = result.version
       setSelectionVersion(result.version)
-      router.push('/outfits/calibration')
+      await finalizeOnboardingSelection(result.version)
+      router.push('/outfits')
     } catch (err) {
       console.error('Failed to submit style selection:', err)
+      submitLock.current=false
       setIsSubmitting(false)
       setSubmitError('We could not save your selections. Please try again.')
     }
@@ -365,7 +380,7 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
   }
 
   return (
-    <div className="stylegraph-quiz-surface min-h-[100dvh] bg-[#141416] pb-[calc(6rem+env(safe-area-inset-bottom))] pt-8 text-[#F5F1E9] px-4 sm:px-6 md:px-8">
+    <div className="stylegraph-quiz-surface min-h-[100dvh] bg-[#141416] pb-[calc(9rem+env(safe-area-inset-bottom))] pt-8 text-[#F5F1E9] px-4 sm:px-6 md:px-8">
       {/* Accessible live status announcements for screen readers */}
       <div
         role="status"
@@ -525,7 +540,7 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
                   <div className="flex min-h-[220px] flex-col items-center justify-center rounded-2xl border border-[#38383D] bg-[#1E1E21] text-center p-6 space-y-3">
                     <p className="text-sm font-medium text-[#B5B0A8]">
                       {rawDisplayItems.length > 0
-                        ? 'All shown pieces are in your hand.'
+                        ? 'All shown pieces are selected or already in your wardrobe.'
                         : searchQuery.trim()
                           ? `No ${currentStep.label.toLowerCase()} match "${searchQuery}".`
                           : `No items in this category for this collection yet.`}
@@ -545,7 +560,7 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
                   </div>
                 ) : (
                   <div className="relative">
-                    <div className="flex gap-4 overflow-x-auto pb-4 pt-1 pr-14 snap-x snap-mandatory scrollbar-none">
+                    <div className="flex gap-4 overflow-x-auto pb-4 pt-1 snap-x snap-mandatory scrollbar-none">
                       {displayItems.map((item, index) => {
                         return (
                           <motion.button
@@ -588,12 +603,10 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
                         type="button"
                         onClick={handleShowMore}
                         disabled={isLoadingMore}
-                        aria-label="Show more pieces"
-                        className={`absolute right-2 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-[#38383D] bg-[#1E1E21]/90 text-[#F5F1E9] shadow-lg backdrop-blur transition-all hover:bg-[#252529] hover:text-[#E8C568] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C568] ${
-                          isLoadingMore ? 'pointer-events-none opacity-50' : ''
-                        }`}
+                        className="mt-1 inline-flex min-h-11 items-center gap-2 rounded-full border border-[#38383D] bg-[#1E1E21] px-4 text-xs font-semibold text-[#F5F1E9] hover:text-[#E8C568] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C568] disabled:opacity-50"
                       >
-                        <ChevronRight className="h-5 w-5" />
+                        <span>{isLoadingMore ? 'Loading pieces…' : 'Show more pieces'}</span>
+                        <ChevronRight className="h-4 w-4" aria-hidden="true" />
                       </button>
                     )}
                   </div>
@@ -607,8 +620,8 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
                       <span className="text-xs text-[#B5B0A8]/60">None selected yet</span>
                     ) : (
                       Array.from(currentSelectedIds).map((id, idx) => {
-                        const item = itemsByCategory[currentCategory]?.find((i) => i.id === id)
-                        const label = item?.display_name ?? id + ' - Loading details...'
+                        const item = itemsByCategory[currentCategory]?.find((i) => i.id === id) ?? pending.items.find(i => i.id === id)
+                        const label = item?.display_name ?? 'Selected piece'
 
                         return (
                           <motion.button
@@ -619,10 +632,10 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
                             // eslint-disable-next-line react-hooks/refs
                             onClick={() => handleDeselectPiece(id)}
                             aria-label={`Remove ${label} from selected pieces`}
-                            className="flex items-center gap-1.5 rounded-full border border-[#E8C568]/40 bg-[#E8C568]/10 px-3 py-1 text-xs font-medium text-[#E8C568] transition-colors hover:bg-[#E8C568]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C568]"
+                            className="flex min-h-11 max-w-full items-center gap-2 rounded-full border border-[#E8C568]/40 bg-[#E8C568]/10 py-1 ps-1 pe-3 text-xs font-medium text-[#E8C568] transition-colors hover:bg-[#E8C568]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C568]"
                           >
-                            <span>{STYLE_SELECTION_COPY.selectedCardLabel}</span>
-                            <span className="sr-only">: {label}</span>
+                            {item?.image_url && <Image src={item.image_url} alt="" width={32} height={32} unoptimized className="size-8 shrink-0 rounded-full bg-[#29282a] object-contain" />}
+                            <span className="break-words text-start" dir="auto">{label}</span>
                             <X className="h-3 w-3" />
                           </motion.button>
                         )
@@ -648,7 +661,7 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
       </div>
 
       {submitError && (
-        <div className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-4 right-4 z-50 mx-auto max-w-4xl rounded-xl border border-red-500/30 bg-red-950/90 px-4 py-3 text-sm text-red-100">
+        <div className="fixed bottom-[calc(8rem+env(safe-area-inset-bottom))] left-4 right-4 z-50 mx-auto max-w-4xl rounded-xl border border-red-500/30 bg-red-950/90 px-4 py-3 text-sm text-red-100">
           <div className="flex items-center justify-between gap-3">
             <span>{submitError}</span>
             <button
@@ -663,7 +676,7 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
       )}
 
       {/* Sticky Bottom Navigation Bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-[#38383D] bg-[#141416]/95 px-6 pb-[calc(1rem+env(safe-area-inset-bottom))] pt-4 backdrop-blur-lg">
+      <div className="fixed bottom-0 left-0 right-0 z-50 border-t border-[#38383D] bg-[#141416]/95 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 sm:px-6 backdrop-blur-lg">
         <div className="mx-auto flex max-w-4xl items-center justify-between">
           <div className="text-xs text-[#B5B0A8]">
             <span className="font-medium text-[#F5F1E9]">
@@ -704,7 +717,7 @@ export default function PieceSelectionScreen({ pending, collection }: { pending:
             </button>
           </div>
         </div>
-        {isFinalStep && <p className="mx-auto mt-2 max-w-4xl text-right text-xs text-[#B5B0A8]/60">Your selected pieces will be added to your wardrobe after calibration.</p>}
+        {isFinalStep && <p className="mx-auto mt-2 max-w-4xl text-right text-xs text-[#B5B0A8]/60">Your selected pieces will be added to your wardrobe.</p>}
       </div>
     </div>
   )

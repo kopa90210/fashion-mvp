@@ -2,6 +2,7 @@
 
 import { useState, type CSSProperties } from 'react'
 import Image from 'next/image'
+import styles from './flatlay.module.css'
 import { ImageOff } from 'lucide-react'
 import type { WardrobeItem } from '@/src/lib/outfit/engine'
 import type { OutfitCanvasVariant } from '@/src/components/outfit/OutfitCanvas'
@@ -18,6 +19,8 @@ function FlatLayGarment({
   isThumbnail?: boolean
   calibration?: boolean
 }) {
+  const [direct, setDirect] = useState(false)
+  const [loaded, setLoaded] = useState(false)
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
   const rawUrl = item.image_url
   const imageUrl = calibration ? resolveCalibrationPilotImageUrl(rawUrl) : rawUrl
@@ -29,23 +32,34 @@ function FlatLayGarment({
         role="img"
         aria-label={`${item.display_name} image unavailable`}
         data-image-state="error"
-        className="flex size-full items-center justify-center rounded-2xl bg-[#ded5ca]/70 text-[#7a6f62]"
+        className="flex size-full flex-col items-center justify-center gap-1 rounded-lg bg-[#ded5ca]/70 p-1 text-center text-[#6d6257]"
       >
         <ImageOff aria-hidden="true" className={isThumbnail ? 'size-3.5' : 'size-5'} strokeWidth={1.4} />
       </div>
     )
   }
 
+  const bypass = direct || shouldBypassWardrobeImageOptimization(imageUrl)
   return (
-    <Image
-      src={imageUrl}
-      alt={item.display_name}
-      fill
-      unoptimized={shouldBypassWardrobeImageOptimization(imageUrl)}
-      sizes={isThumbnail ? '160px' : '(min-width: 1024px) 16rem, (min-width: 640px) 28vw, 42vw'}
-      onError={() => setFailedUrl(imageUrl)}
-      className="object-contain"
-    />
+    <div className="relative size-full" data-image-state={loaded ? 'loaded' : 'loading'}>
+      {!loaded && <div aria-hidden="true" className="absolute inset-2 animate-pulse rounded-lg bg-[#ded5ca]/65 motion-reduce:animate-none" />}
+      <Image
+        key={bypass ? 'direct' : 'optimized'}
+        src={imageUrl}
+        alt={item.display_name}
+        fill
+        unoptimized={bypass}
+        loading={isThumbnail ? 'lazy' : 'eager'}
+        sizes={isThumbnail ? '160px' : '(min-width: 1024px) 16rem, (min-width: 640px) 28vw, 42vw'}
+        onLoad={() => setLoaded(true)}
+        onError={() => {
+          setLoaded(false)
+          if (!bypass) setDirect(true)
+          else setFailedUrl(imageUrl)
+        }}
+        className="object-contain"
+      />
+    </div>
   )
 }
 
@@ -148,18 +162,14 @@ export default function FlatLay({
           '--flatlay-y-desktop': `${desktop.y}%`,
           '--flatlay-width-desktop': `${desktop.width}%`,
           '--flatlay-height-desktop': `${desktop.height}%`,
-          zIndex: box.zIndex,
+          position: 'absolute', zIndex: box.zIndex,
         } as CSSProperties
         return (
           <div
             key={`${item.id}:${item.image_url ?? 'missing'}`}
             data-slot={box.slot}
             data-role={item.layer_role}
-            className={`absolute left-[var(--flatlay-x)] top-[var(--flatlay-y)] h-[var(--flatlay-height)] w-[var(--flatlay-width)] ${
-              isThumbnail
-                ? ''
-                : 'sm:left-[var(--flatlay-x-desktop)] sm:top-[var(--flatlay-y-desktop)] sm:h-[var(--flatlay-height-desktop)] sm:w-[var(--flatlay-width-desktop)]'
-            }`}
+            className={isThumbnail ? styles.mobileSlot : styles.responsiveSlot}
             style={style}
           >
             <FlatLayGarment item={item} isThumbnail={isThumbnail} calibration={calibration} />

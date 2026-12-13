@@ -1,7 +1,11 @@
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
+import { headers } from 'next/headers'
+import { REQUIRE_QA_HEADER } from '@/src/lib/config/environment'
+import { qaModeEnabled } from '@/src/lib/config/pilot'
 import { createClient } from '@/src/lib/supabase/server'
-import { getDailyOutfit, shouldShowOutfitCalibration } from '@/src/app/actions/outfit'
+import { getDailyOutfit } from '@/src/app/actions/outfit'
+import {onboardingDestination} from '@/src/lib/auth/onboarding'
 import { getFashionDnaSummary } from '@/src/app/actions/fashion-dna'
 import { getUserWardrobeItems } from '@/src/app/actions/wardrobe'
 import { isOutfitSaved } from '@/src/app/actions/profile'
@@ -9,13 +13,12 @@ import DailyOutfitScreen from './DailyOutfitScreen'
 import { buttonVariants } from '@/components/ui/button'
 
 export default async function OutfitsPage() {
+  if ((await headers()).get(REQUIRE_QA_HEADER) === 'true' && !qaModeEnabled()) notFound()
   const supabase = await createClient()
   const { data, error } = await supabase.auth.getUser()
   if (error || !data?.user) redirect('/login')
 
-  if (await shouldShowOutfitCalibration()) {
-    redirect('/outfits/calibration')
-  }
+  if(await onboardingDestination(supabase,data.user.id)==='/quiz')redirect('/quiz')
 
   const [outfit, dnaSummary, ownedItems] = await Promise.all([
     getDailyOutfit(),

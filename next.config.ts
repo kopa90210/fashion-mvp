@@ -1,5 +1,8 @@
 import type { NextConfig } from "next";
 import { createWardrobeImageConfig } from "./src/lib/media/image-policy";
+import { assertHostedPublicConfig } from "./src/lib/config/environment";
+
+assertHostedPublicConfig(process.env);
 
 const nextConfig: NextConfig = {
   images: {

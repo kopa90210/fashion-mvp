@@ -1,3 +1,4 @@
+import { isQaMode } from '@/src/lib/config/environment'
 import { isValidOutfitStructure, type WardrobeItem } from './engine'
 import type { StyleVector } from '@/src/lib/quiz/scoring'
 
@@ -13,6 +14,7 @@ export type GeneratedDailyOutfit = {
 export async function generateDailyOutfit(
   userId: string, dna: StyleVector, items: WardrobeItem[],
 ): Promise<GeneratedDailyOutfit | null> {
+  if (isQaMode(process.env)) return null
   const baseUrl = process.env.AI_OUTFIT_SERVICE_URL?.trim()
   if (!baseUrl || items.length === 0) return null
   try {

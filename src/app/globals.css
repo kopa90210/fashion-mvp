@@ -47,10 +47,10 @@
 }
 
 :root {
-  --stylegraph-mobile-nav-height: 4rem;
+  --stylegraph-mobile-nav-height: 4.25rem;
   --stylegraph-mobile-nav-bottom-offset: max(1rem, env(safe-area-inset-bottom));
   --stylegraph-mobile-nav-clearance: calc(
-    var(--stylegraph-mobile-nav-height) + var(--stylegraph-mobile-nav-bottom-offset)
+    var(--stylegraph-mobile-nav-height) + var(--stylegraph-mobile-nav-bottom-offset) + 0.75rem
   );
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);

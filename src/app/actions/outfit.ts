@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/src/lib/supabase/server'
+import { pilotFeatureEnabled, qaModeEnabled } from '@/src/lib/config/pilot'
 import {
   recommendOutfits,
   outfitKey,
@@ -12,6 +13,7 @@ import {
 import { readQuizSignals, type QuizSignals, type StyleVector } from '@/src/lib/quiz/scoring'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { normalizeWardrobeItem } from '@/src/lib/wardrobe/normalize'
+import { generateMeteredDaily } from '@/src/lib/outfit/metered-daily'
 import type { GeneratedDailyOutfit } from '@/src/lib/outfit/ai-service'
 import { signedOwnedPrivateUrl } from '@/src/lib/media/private-media'
 
@@ -600,8 +602,33 @@ export async function getDailyOutfit(): Promise<DailyOutfit | null> {
   const tData = performance.now() - t0
 
   const scheduledFor = localCalendarDate(timezone)
+  const legacyDailyEnabled = !qaModeEnabled() && process.env.ENABLE_AI_DAILY_OUTFITS === 'true'
 
-  if (process.env.ENABLE_AI_DAILY_OUTFITS === 'true') {
+  if (pilotFeatureEnabled('ENABLE_METERED_DAILY_AI')) {
+    const candidates = recommendOutfits(items, dna, { topN: 10, signals })
+    const fallback = candidates[0]
+    if (!fallback) return null
+    const reasons = buildReasons(fallback, dna)
+    const decision = await generateMeteredDaily(userId, scheduledFor, dna, signals, items, {
+      item_ids: fallback.items.map(i => i.id), reasoning: reasons, styling_tip: null,
+    }).catch(() => {
+      console.warn('[outfit] metered daily unavailable; using engine')
+      return null
+    })
+    if (!decision?.value) {
+      const id = await persistOutfit(supabase, fallback, 'engine', reasons, null, {
+        fallback_reason: 'metered_daily_unavailable',
+      })
+      return { ...fallback, id, vector: dna, reasons }
+    }
+    const pool = new Map(items.map(i => [i.id,i]))
+    const selected = decision.value.item_ids.map(id => pool.get(id)!)
+    const outfit = { items: selected, score: scoreOutfit(selected,dna,signals) }
+    console.info(JSON.stringify({ event: 'outfit.daily_generation', provenance: decision.provenance }))
+    return { ...outfit,id:decision.outfitId,vector:dna,reasons:decision.value.reasoning }
+  }
+
+  if (legacyDailyEnabled) {
     const { data: selection } = await supabase.from('onboarding_owned_selections')
       .select('committed_at, version').eq('user_id', userId).maybeSingle()
     const storedOutfit = await getStoredDailyOutfit(
@@ -631,7 +658,7 @@ export async function getDailyOutfit(): Promise<DailyOutfit | null> {
   }
 
   let queuedJobId: string | null = null
-  if (process.env.ENABLE_AI_DAILY_OUTFITS === 'true') {
+  if (legacyDailyEnabled) {
     const { data: jobId, error: queueError } = await supabase.rpc('enqueue_daily_outfit_job')
     if (!queueError && typeof jobId === 'string') queuedJobId = jobId
     else console.warn('[outfit] daily AI enqueue failed; using engine')
