@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { ArrowUpRight, Search, LoaderCircle } from 'lucide-react'
 import type { EditorialBrief } from './daily-find-client'
 import type { EditorialLanguage } from './daily-find-copy'
 import styles from './editorial.module.css'
@@ -70,11 +71,11 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
       <h2 id="daily-retailer-heading">{buy ? (ar ? 'اكتشف قطعًا جديدة' : 'Discover new pieces') : (ar ? 'اكتشف قطعًا تناسبك' : 'Discover your style')}</h2>
       <p>{buy ? (ar ? 'اكتشف القطعة المقترحة.' : 'Explore the suggested piece.') : (ar ? 'قطع تكمل أسلوبك، والشراء اختياري.' : 'Explore pieces that complement your wardrobe.')}</p>
       {buy && !validBudget ? <p>{ar ? 'حدّد ميزانية أكبر من صفر ثم حدّث قرارك للبحث.' : 'Set a positive budget and refresh your decision to search.'}</p> :
-        <div className="mt-4 space-y-3">
-          {!buy && <label className="block">{ar ? "الميزانية بالجنيه" : "Budget (EGP)"}<input type="number" min="1" max="100000" step="1" value={exploreBudget} onChange={event => { setExploreBudget(event.target.value); setLeads([]); setStatus('idle') }} disabled={status === "loading"} className="ms-2 min-h-11 rounded-lg border bg-transparent px-2" /></label>}
-          <label className="block">
+        <div className={styles.discoveryControls}>
+          {!buy && <label className={styles.controlLabel}>{ar ? "الميزانية بالجنيه" : "Budget (EGP)"}<input type="number" min="1" max="100000" step="1" value={exploreBudget} onChange={event => { setExploreBudget(event.target.value); setLeads([]); setStatus('idle') }} disabled={status === "loading"} className={styles.controlInput} /></label>}
+          <label className={styles.controlLabel}>
             {ar ? 'مجموعة الملابس' : 'Shopping collection'}
-            <select className="ms-2 min-h-11 rounded-lg border bg-transparent px-2" value={collection}
+            <select className={styles.controlInput} value={collection}
               disabled={status === 'loading'} onChange={event => {
                 const value = event.target.value
                 setCollection(value === 'masculine' || value === 'feminine' ? value : ''); setLeads([]); setStatus('idle')
@@ -84,28 +85,29 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
               <option value="feminine">{ar ? 'نسائي' : 'Women’s'}</option>
             </select>
           </label>
-          <button type="button" className={styles.primary} disabled={!collection || !validBudget || status === 'loading'} onClick={() => void search()}>
+          <button type="button" className={styles.discoverButton} disabled={!collection || !validBudget || status === 'loading'} onClick={() => void search()}>
+            {status === 'loading' ? <LoaderCircle size={17} className={styles.spinner} aria-hidden="true" /> : <Search size={17} aria-hidden="true" />}
             {status === 'loading' ? (ar ? 'جارٍ البحث…' : 'Finding pieces…') :
               status === 'error' ? (ar ? 'حاول مجددًا' : 'Retry search') : (ar ? 'اكتشف القطع' : 'Discover pieces')}
           </button>
         </div>}
-      {leads.length > 0 && <div className={styles.lookGrid}>
+      {leads.length > 0 && <div className={styles.productGrid}>
         {leads.map(lead => (
-          <article key={lead.url} className={styles.look}>
+          <article key={lead.url} className={styles.productCard}>
               <div>
-                <a href={lead.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center font-semibold underline underline-offset-4" dir="auto">{lead.offer?.title ?? lead.title}</a>
+                <h3 dir="auto" title={lead.offer?.title ?? lead.title}>{(lead.offer?.title ?? lead.title).replace(/\s*[-|]\s*(?:LC Waikiki|DeFacto)(?: Egypt)?\s*$/i, "").replace(/\s*-?\s*[A-Z0-9]{6,}-[A-Z0-9]{2,}\s*$/i, "")}</h3>
                 {lead.offer ? <>
                   <p className="font-semibold">{new Intl.NumberFormat(ar ? 'ar-EG' : 'en-EG', { style: 'currency', currency: 'EGP' }).format(lead.offer.priceEgp)}</p>
-                  <p className={styles.specFoot}>{ar ? 'السعر والتوفّر العام عند التحقق؛ المقاس غير مؤكد.' : 'Price and general stock checked; size not verified.'}</p>
-                </> : <p className={styles.specFoot}>{ar ? 'نتيجة بحث غير مؤكدة' : 'Unverified search lead'}</p>}
+                  <p className={styles.productMeta}>{ar ? 'المقاس غير مؤكد' : 'Size not verified'}</p>
+                </> : <p className={styles.productMeta}>{ar ? 'السعر والتوفّر غير مؤكدين' : 'Price & availability unverified'}</p>}
               </div>
-
+              <a className={styles.productLink} href={lead.url} target="_blank" rel="noopener noreferrer">{ar ? "عرض القطعة" : "View piece"} <ArrowUpRight size={16} aria-hidden="true" /></a>
           </article>
         ))}
       </div>}
       <p role="status">{status === 'error' ? (ar ? 'البحث غير متاح الآن. يمكنك تحديث القرار أو المحاولة لاحقًا.' : 'Search is unavailable. Refresh the decision or try again later.') :
         status === 'ok' && !leads.length ? (ar ? 'لم نجد قطعًا مطابقة. جرّب البحث مرة أخرى أو غيّر الميزانية.' : 'No matching pieces found. Try again or change your budget.') : ''}</p>
-      {leads.length > 0 && <p className={styles.specFoot}>{ar ? 'تحقّق من السعر والمقاس والتوفّر لدى المتجر. أمثلة التنسيق تخص المواصفات المقترحة وليست المنتج بعينه.' : 'Confirm current price, size and availability before buying. Outfit examples apply to the proposed specification, not the individual product.'}</p>}
+      {leads.length > 0 && <p className={styles.specFoot}>{ar ? 'تحقّق من التفاصيل لدى المتجر. التنسيقات تخص القطعة المقترحة، لا المنتج بعينه.' : 'Check details at the store. Looks illustrate the proposed piece, not the exact product.'}</p>}
     </section>
   )
 }
