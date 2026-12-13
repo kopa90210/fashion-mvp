@@ -15,7 +15,7 @@ export function WardrobeMultiplier({ sample, purchase, copy, number }: {
   return (
     <dl className={styles.multiplier}>
       <div><dt>{purchase?.layered ? copy.variants : copy.validated}</dt><dd>{purchase && !purchase.layered ? '+' : ''}{number.format(sample.looks.length)}</dd></div>
-      <div><dt>{copy.evaluated}</dt><dd>{number.format(sample.reviewed)}</dd></div>
+      
     </dl>
   )
 }
@@ -39,7 +39,7 @@ export function PurchaseImpact({ brief, copy, number }: { brief: EditorialBrief;
   return (
     <div className={styles.impact}>
       <WardrobeMultiplier sample={brief.sample} purchase={brief.purchase} copy={copy} number={number} />
-      <p>{brief.sample.bounded ? copy.sample : copy.scope}</p>
+      <details className={styles.missing}><summary>{number.format(brief.sample.reviewed)} {copy.evaluated}</summary><p>{brief.sample.bounded ? copy.sample : copy.scope}</p></details>
       {brief.purchase?.checkBudget && <p>{copy.budgetCheck}</p>}
     </div>
   )
@@ -61,7 +61,7 @@ export function OutfitEvidenceCanvas({ brief, garments, language, number }: {
           return (
             <article key={JSON.stringify([...ids].sort())} className={styles.look}>
               <h3>{copy.look} {number.format(index + 1)}</h3>
-              <p className={styles.eyebrow}>{copy.owned}</p>
+              
               {!brief.purchase && complete && isValidOutfitStructure(items) ? (
                 <OutfitCanvas items={items} variant="editorial" />
               ) : (
@@ -130,7 +130,7 @@ export function EditorialDecisionCard({ brief, garments, language, onRefresh }: 
           <h2 id="daily-find-decision">{headline}</h2>
           <p>{detail}</p>
           {brief.personalization && <div className="mt-4 rounded-lg border border-current/20 p-3 text-sm">
-            <p className={styles.eyebrow}>{language === 'ar' ? 'اختيار مخصص بواسطة Gemini' : 'GEMINI PERSONALIZED EDIT'}</p>
+            <p className={styles.eyebrow}>{language === 'ar' ? 'اختيار يناسب أسلوبك' : 'PERSONALIZED FOR YOU'}</p>
             <p className="mt-2">{(language === 'ar' ? {
               STYLE_ALIGNMENT: 'تم اختيار هذه التوصية بناءً على تفضيلات أسلوبك.',
               VERSATILITY: 'تم اختيار هذه التوصية لإمكانية تنسيقها مع قطعك.',
