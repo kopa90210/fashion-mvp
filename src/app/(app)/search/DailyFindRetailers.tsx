@@ -40,7 +40,7 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
   useEffect(() => () => pending.current?.abort(), [])
   const ar = language === 'ar'
   const [exploreBudget, setExploreBudget] = useState(brief.limit?.toString() ?? '')
-  const buy = brief.verdict === 'BUY' && !!brief.retailerDecisionId
+  const buy = brief.verdict === 'BUY' && !!brief.retailerDecisionId && !!brief.limit
   const budget = buy ? brief.limit : Number(exploreBudget)
   const validBudget = typeof budget === 'number' && Number.isInteger(budget) && budget > 0 && budget <= 100000
   async function search() {
@@ -54,11 +54,11 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(buy ? 25000 : 90000)]),
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
-        body: JSON.stringify(buy ? { occasion: brief.occasion, maximumBudgetEgp: budget, collection, decisionId: brief.retailerDecisionId } : { view: 'ask', question: 'Shop for a useful wardrobe addition for ' + brief.occasion, collection, budget }),
+        body: JSON.stringify(buy ? { occasion: brief.occasion, maximumBudgetEgp: budget, collection, decisionId: brief.retailerDecisionId } : { view: 'ask', question: 'Shop for a useful wardrobe addition for ' + (brief.occasion === 'going-out' ? 'going out' : brief.occasion), collection, budget }),
       })
       const data = await res.json()
       if (controller.signal.aborted) return
-      if (!res.ok || (buy ? data?.status !== 'ok' : data?.discovery?.status === 'unavailable')) { setStatus('error'); return }
+      if (!res.ok || (buy ? data?.status !== 'ok' : data?.discovery?.status !== 'ok')) { setStatus('error'); return }
       setLeads(readLeads(buy ? data.leads : data?.discovery?.leads, budget))
       setStatus('ok')
     } catch { if (!controller.signal.aborted) setStatus('error') }
