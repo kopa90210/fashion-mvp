@@ -215,3 +215,43 @@
 .evidence > p { color: var(--sg-ink-muted); font-size: .875rem; margin-block-end: .75rem; }
 .evidence > div + p[role=status] { margin-block-start: .75rem; }
 .surface { overflow-wrap: anywhere; }
+
+/* Product-first editorial hierarchy, shared ivory palette and logical RTL spacing. */
+.page { max-inline-size: 68rem; }
+.masthead { align-items: center; margin-block-end: 1rem; }
+.masthead h1 { font-size: clamp(1.9rem, 3.8vw, 2.75rem); }
+.masthead p { margin-block-start: .4rem; }
+.decisionCopy { padding: clamp(1rem, 2.5vw, 1.5rem); }
+.decisionCopy > p:not(.eyebrow) { margin-block-start: .45rem; }
+.personalized { display: inline-block; font-size: .8rem; color: var(--sg-ink-muted); margin-block-start: .55rem; }
+.impact { margin-block-start: .7rem; }
+.multiplier { border: 0; padding: .35rem 0; }
+.multiplier div { display: flex; align-items: baseline; gap: .55rem; flex-wrap: wrap; }
+.multiplier dd { order: -1; font-size: 1.65rem; }
+.analysisDetails { color: var(--sg-ink-muted); font-size: .78rem; }
+.analysisDetails summary { cursor: pointer; padding-block: .5rem; }
+.actions { margin-block-start: .35rem; gap: .35rem 1rem; }
+.evidence { margin-block-start: 1.75rem; }
+.evidence h2 { margin-block-end: .65rem; }
+.outfitGrid, .productGrid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
+.outfitGrid .look { padding: .5rem; }
+.outfitGrid .lookLabel { font-size: .78rem; color: var(--sg-ink-muted); margin: .25rem .35rem .5rem; }
+.discoveryControls { display: flex; flex-wrap: wrap; align-items: end; gap: .65rem; margin-block: 1rem; }
+.controlLabel { display: grid; gap: .3rem; font-size: .8rem; color: var(--sg-ink-muted); min-inline-size: 0; flex: 1 1 8rem; }
+.controlInput { min-block-size: 44px; inline-size: 100%; background: var(--sg-paper); color: var(--sg-ink); border: 1px solid var(--sg-border); border-radius: .6rem; padding-inline: .75rem; }
+.discoverButton { min-block-size: 44px; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; padding: .65rem 1rem; border-radius: .6rem; background: var(--sg-ink); color: var(--sg-paper); font-size: .85rem; font-weight: 600; cursor: pointer; }
+.discoverButton:disabled { opacity: .5; cursor: not-allowed; }
+.productCard { display: flex; flex-direction: column; justify-content: space-between; gap: .75rem; min-inline-size: 0; border: 1px solid var(--sg-border); border-radius: .8rem; background: var(--sg-paper); padding: .95rem; }
+.productCard h3 { font-size: .92rem; line-height: 1.5; font-weight: 600; overflow-wrap: anywhere; }
+.productMeta { font-size: .75rem; color: var(--sg-ink-muted); margin-block-start: .45rem; }
+.productLink { display: inline-flex; align-items: center; justify-content: space-between; gap: .5rem; min-block-size: 44px; font-size: .82rem; font-weight: 600; border-block-start: 1px solid var(--sg-border); }
+.productLink:hover { text-decoration: underline; text-underline-offset: .2em; }
+@media (min-width: 900px) {
+ .outfitGrid { grid-template-columns: repeat(4,minmax(0,1fr)); }
+ .productGrid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (max-width: 480px) {
+ .productGrid { grid-template-columns: minmax(0,1fr); }
+ .discoverButton { inline-size: 100%; }
+ .outfitGrid .look { padding: .35rem; }
+}
