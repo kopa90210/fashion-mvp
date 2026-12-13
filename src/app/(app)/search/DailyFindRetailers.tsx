@@ -71,20 +71,20 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
       <p>{buy ? (ar ? 'اكتشف القطعة المقترحة.' : 'Explore the suggested piece.') : (ar ? 'قطع تكمل أسلوبك، والشراء اختياري.' : 'Explore pieces that complement your wardrobe.')}</p>
       {buy && !validBudget ? <p>{ar ? 'حدّد ميزانية أكبر من صفر ثم حدّث قرارك للبحث.' : 'Set a positive budget and refresh your decision to search.'}</p> :
         <div className="mt-4 space-y-3">
-          {!buy && <label className="block">{ar ? "الميزانية بالجنيه" : "Budget (EGP)"}<input type="number" min="1" max="100000" step="1" value={exploreBudget} onChange={event => setExploreBudget(event.target.value)} disabled={status === "loading" || status === "ok"} className="ms-2 min-h-11 rounded-lg border bg-transparent px-2" /></label>}
+          {!buy && <label className="block">{ar ? "الميزانية بالجنيه" : "Budget (EGP)"}<input type="number" min="1" max="100000" step="1" value={exploreBudget} onChange={event => { setExploreBudget(event.target.value); setLeads([]); setStatus('idle') }} disabled={status === "loading"} className="ms-2 min-h-11 rounded-lg border bg-transparent px-2" /></label>}
           <label className="block">
             {ar ? 'مجموعة الملابس' : 'Shopping collection'}
             <select className="ms-2 min-h-11 rounded-lg border bg-transparent px-2" value={collection}
               disabled={status === 'loading'} onChange={event => {
                 const value = event.target.value
-                setCollection(value === 'masculine' || value === 'feminine' ? value : '')
+                setCollection(value === 'masculine' || value === 'feminine' ? value : ''); setLeads([]); setStatus('idle')
               }}>
               <option value="">{ar ? 'اختر المجموعة' : 'Choose collection'}</option>
               <option value="masculine">{ar ? 'رجالي' : 'Men’s'}</option>
               <option value="feminine">{ar ? 'نسائي' : 'Women’s'}</option>
             </select>
           </label>
-          <button type="button" className={styles.primary} disabled={!collection || !validBudget || status === 'loading' || status === 'ok'} onClick={() => void search()}>
+          <button type="button" className={styles.primary} disabled={!collection || !validBudget || status === 'loading'} onClick={() => void search()}>
             {status === 'loading' ? (ar ? 'جارٍ البحث…' : 'Finding pieces…') :
               status === 'error' ? (ar ? 'حاول مجددًا' : 'Retry search') : (ar ? 'اكتشف القطع' : 'Discover pieces')}
           </button>
