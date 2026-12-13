@@ -35,7 +35,6 @@ function FlatLayGarment({
         className="flex size-full flex-col items-center justify-center gap-1 rounded-lg bg-[#ded5ca]/70 p-1 text-center text-[#6d6257]"
       >
         <ImageOff aria-hidden="true" className={isThumbnail ? 'size-3.5' : 'size-5'} strokeWidth={1.4} />
-        {!isThumbnail && <span className="text-[10px] leading-tight line-clamp-2">{item.display_name}</span>}
       </div>
     )
   }
