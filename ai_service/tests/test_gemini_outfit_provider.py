@@ -8,6 +8,7 @@ from unittest.mock import Mock
 import pytest
 from PIL import Image
 
+from ai_service.config import Settings
 from ai_service.outfit_photo_worker import InvalidProviderOutput
 from ai_service.providers.outfit.gemini_provider import GeminiOutfitProvider
 
@@ -71,10 +72,10 @@ class FakeDb:
 
 
 @pytest.fixture
-def settings():
-    # Only the fields used by this provider; no environment or secret loading.
-    return SimpleNamespace(gemini_api_key="test-key", gemini_outfit_model="test-model",
-                           outfit_max_garments=8, pruna_outfit_reference="garment_crops")
+def settings(monkeypatch):
+    monkeypatch.delenv("PRUNA_OUTFIT_REFERENCE", raising=False)
+    return Settings(_env_file=None, gemini_api_key="test-key", gemini_outfit_model="test-model",
+                    outfit_max_garments=8, pruna_api_key="", pruna_demo_user_id="")
 
 
 @pytest.fixture
@@ -210,6 +211,7 @@ def test_staging_sheet(settings, garments, failure, monkeypatch):
     settings.pruna_demo_user_id = USER_ID
     settings.pruna_api_key = "fake"
     settings.supabase_url = p_image.STAGING
+    settings.pruna_outfit_reference = "garment_crops"
     garments.append(dict(garments[2], confidence=0.8))
     if failure != "missing":
         garments.append(dict(garments[0], category="outerwear", subcategory="jacket"))
@@ -239,7 +241,6 @@ def test_source_photo_is_the_image_reference(settings, garments, outcome, monkey
     settings.pruna_demo_user_id = USER_ID
     settings.pruna_api_key = "fake"
     settings.supabase_url = p_image.STAGING
-    settings.pruna_outfit_reference = "source_photo"
     if outcome != "missing_slot":
         garments.append(dict(garments[0], category="outerwear", subcategory="jacket"))
     if outcome != "retry":
