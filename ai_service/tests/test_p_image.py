@@ -93,3 +93,20 @@ def test_live_grid(tmp_path):
     for name, tile in tiles.items():
         tile.save(tmp_path / (name + ".png"))
     print("Review locally:", tmp_path)
+
+
+def test_single_pixel_outer_frame_is_not_a_clipped_garment():
+    im = Image.open(io.BytesIO(grid.sheet(fixture_crops())))
+    ImageDraw.Draw(im).rectangle((0, 0, 1023, 1023), outline="#e2e2e2", width=1)
+    buf = io.BytesIO()
+    im.save(buf, "JPEG", quality=95)
+    assert len(grid.split(buf.getvalue())) == 4
+
+
+def test_outer_clipping_still_rejected():
+    im = Image.open(io.BytesIO(grid.sheet(fixture_crops())))
+    ImageDraw.Draw(im).rectangle((0, 100, 70, 240), fill="black")
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    with pytest.raises(ValueError, match="clipped"):
+        grid.split(buf.getvalue())

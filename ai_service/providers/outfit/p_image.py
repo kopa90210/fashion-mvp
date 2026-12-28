@@ -49,6 +49,11 @@ def split(data):
             raise ValueError("Invalid sheet dimensions")
         white = Image.new("RGB", image.size, "white")
         white.paste(image, mask=image.convert("RGBA").getchannel("A"))
+    # A generated JPEG may carry a one-pixel frame at the outer canvas edge.
+    # Leave every internal seam intact so crossing garments still fail validation.
+    for edge in ((0, 0, side, 1), (0, side - 1, side, side),
+                 (0, 0, 1, side), (side - 1, 0, side, side)):
+        white.paste("white", edge)
     tiles = {}
     half = side // 2
     for i, slot in enumerate(SLOTS):
