@@ -13,6 +13,7 @@ from google import genai
 from PIL import Image
 
 from ai_service.config import Settings
+from ai_service.providers.outfit import p_image
 from ai_service.outfit_photo_observability import (
     OutfitPhotoObservation, current_observation, elapsed_ms, log_event, observe_outfit_photo,
 )
@@ -167,6 +168,7 @@ class GeminiOutfitProvider:
                     .interactions
                     .create(
                         model=self.model,
+                        store=False,
                         input=[
                             {
                                 "type": "text",
@@ -355,6 +357,28 @@ class GeminiOutfitProvider:
                 garment.box_2d
             ),
         }
+
+    def _add_grid(self, db, user_id, results, crops):
+        started = time.perf_counter()
+        assets = {}
+        try:
+            tiles = p_image.generate(crops, self._settings.pruna_api_key)
+            for slot in p_image.SLOTS:
+                assets[slot] = self._upload_crop(db, user_id, tiles[slot])
+        except Exception as exc:
+            for asset in assets.values():
+                try:
+                    db.delete_private_image(user_id, asset["object_path"])
+                except Exception:
+                    log_event(logger, "p_image_cleanup_failed", level=logging.WARNING)
+            log_event(logger, "p_image_fallback", level=logging.WARNING,
+                      safe_error_code=type(exc).__name__, duration_ms=elapsed_ms(started))
+            return
+        for result in results:
+            result["reconstructed"] = assets.get(result["category"])
+        log_event(logger, "p_image_completed", duration_ms=elapsed_ms(started),
+                  garment_count=len(assets))
+
     def _upload_crop(
         self,
         db: Any,
@@ -535,7 +559,15 @@ class GeminiOutfitProvider:
 
                 source = opened.convert("RGB")
 
-                for garment in response.boxes:
+                preview = p_image.enabled(self._settings, job)
+                crops = {}
+                seen = set()
+                ambiguous = False
+                # One logical pair per matching shoe description in the demo.
+                boxes = response.boxes
+                if preview:
+                    boxes = p_image.dedupe_shoes(boxes)
+                for garment in boxes:
 
                     normalized = (
                         self._normalize(
@@ -560,6 +592,16 @@ class GeminiOutfitProvider:
                             "be rendered"
                         ) from exc
 
+                    slot = normalized["category"]
+                    if preview and slot in p_image.SLOTS:
+                        if slot in seen:
+                            ambiguous = True
+                        seen.add(slot)
+                        if decoded.mode != "bounding_box_fallback":
+                            sample = crop.copy()
+                            sample.thumbnail((424, 424))
+                            crops[slot] = sample
+
                     original_asset = (
                         self._upload_crop(
                             db,
@@ -574,17 +616,14 @@ class GeminiOutfitProvider:
                         ]
                     )
 
-                    results.append({
-                        **normalized,
+                    results.append({**normalized, "original": original_asset,
+                                    "reconstructed": None})
 
-                        "original":
-                            original_asset,
-
-                        # Track A:
-                        # no prettifier yet.
-                        "reconstructed":
-                            None,
-                    })
+                if preview:
+                    if not ambiguous and len(crops) == len(p_image.SLOTS):
+                        self._add_grid(db, user_id, results, crops)
+                    else:
+                        log_event(logger, "p_image_grid_skipped", garment_count=len(crops))
 
         except Exception:
             for path in uploaded_paths:

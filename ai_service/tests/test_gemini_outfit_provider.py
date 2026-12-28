@@ -202,3 +202,31 @@ def test_later_upload_failure_cleans_up_completed_uploads(settings, garments):
     assert db.upload_attempts == 2
     assert len(db.uploads) == 1
     assert db.deletes == [(USER_ID, db.uploads[0][1])]
+
+
+@pytest.mark.parametrize("failure", ["none", "timeout", "partial", "missing", "ambiguous", "unsafe"])
+def test_staging_sheet(settings, garments, failure, monkeypatch):
+    from ai_service.providers.outfit import p_image
+    settings.pruna_demo_user_id = USER_ID
+    settings.pruna_api_key = "fake"
+    settings.supabase_url = p_image.STAGING
+    garments.append(dict(garments[2], confidence=0.8))
+    if failure != "missing":
+        garments.append(dict(garments[0], category="outerwear", subcategory="jacket"))
+    if failure == "ambiguous":
+        garments.append(garments[0])
+    if failure == "unsafe":
+        garments[0]["mask"] = [[0, 0]] * 3
+    generate = Mock(return_value={s: Image.new("RGB", (512, 512)) for s in p_image.SLOTS})
+    if failure == "timeout":
+        generate.side_effect = TimeoutError()
+    monkeypatch.setattr(p_image, "generate", generate)
+    db = FakeDb(fail_on_upload=7 if failure == "partial" else None)
+    client = FakeGeminiClient(json.dumps({"boxes": garments}))
+    result = GeminiOutfitProvider(settings, client=client).extract(db, dict(JOB, total_attempts=1))
+    assert len([r for r in result if r["category"] == "footwear"]) == 1
+    assert all(r["original"] for r in result)
+    assert generate.call_count == int(failure not in ("missing", "unsafe", "ambiguous"))
+    assert len(db.deletes) == int(failure == "partial")
+    for item in result:
+        assert bool(item["reconstructed"]) == (failure == "none" and item["category"] in p_image.SLOTS)

@@ -181,7 +181,7 @@ describe('focused outfit review', () => {
   })
   it('preserves the optional alternate image choice without technical copy', () => {
     const html = render({ ...initial, garments: [{ ...garment('shirt', 'top'), reconstructedImageUrl: '/alternate.png' }] })
-    expect(html).toContain('See alternate view')
+    expect(html).toContain('Preview AI flat lay')
     expect(html).toContain('/shirt.png')
     expect(html).not.toContain('reconstructed')
   })

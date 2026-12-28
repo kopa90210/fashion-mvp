@@ -1,0 +1,95 @@
+import io
+import json
+import os
+from pathlib import Path
+from types import SimpleNamespace
+
+import httpx
+import pytest
+from PIL import Image, ImageDraw
+
+from ai_service.providers.outfit import p_image as grid
+
+
+def fixture_crops():
+    crops = {}
+    for category, color in zip(grid.SLOTS, ("black", "gray", "navy", "brown")):
+        im = Image.new("RGBA", (150, 180), (255, 0, 0, 0))
+        ImageDraw.Draw(im).rectangle((20, 10, 130, 160), fill=color)
+        crops[category] = im
+    return crops
+
+
+def test_real_request_shape_and_hidden_pixels():
+    crops = fixture_crops()
+    requests = []
+    def serve(req):
+        requests.append(req.method)
+        assert req.headers["apikey"] == "test"
+        if req.url.path == "/v1/files":
+            assert b'name="content"' in req.content
+            png = req.content[req.content.index(bytes.fromhex("89504e47")):]
+            assert Image.open(io.BytesIO(png)).getpixel((190, 190)) == (255, 255, 255)
+            return httpx.Response(201, json={"urls": {"get": grid.API + "/files/sample"}})
+        if req.url.path == "/v1/predictions":
+            assert req.headers["model"] == "p-image-2"
+            assert req.headers["try-sync"] == "true"
+            arg = json.loads(req.content)["input"]
+            assert arg["images"] == [grid.API + "/files/sample"]
+            assert arg["megapixels"] == 1 and arg["aspect_ratio"] == "1:1"
+            return httpx.Response(200, json={"status": "succeeded",
+                                 "generation_url": grid.API + "/predictions/delivery/a/b/out.png"})
+        assert req.url.path == "/v1/predictions/delivery/a/b/out.png"
+        return httpx.Response(200, content=grid.sheet(crops))
+    tiles = grid.generate(crops, "test", transport=httpx.MockTransport(serve))
+    assert requests == ["POST", "POST", "GET"]
+    for name, tile in tiles.items():
+        assert tile.size == (512, 512)
+        assert tile.getpixel((256, 256)) == crops[name].getpixel((75, 90))[:3]
+
+
+@pytest.mark.parametrize("url", ["http://api.pruna.ai/v1/files/a", "https://example.org/v1/files/a",
+                                "https://api.pruna.ai/v1/files/../bad", "https://api.pruna.ai@bad/v1/files/x"])
+def test_block_unexpected_destinations(url):
+    with pytest.raises(ValueError):
+        grid._check_url(url, "/v1/files/")
+
+
+@pytest.mark.parametrize("defect", ["blank", "edge", "repeat", "wrong_size"])
+def test_bad_layout(defect):
+    im = Image.open(io.BytesIO(grid.sheet(fixture_crops())))
+    if defect == "blank":
+        im.paste("white", (0, 0, 512, 512))
+    elif defect == "repeat":
+        im.paste(im.crop((0, 0, 512, 512)), (512, 0))
+    elif defect == "wrong_size":
+        im = im.resize((512, 1024))
+    else:
+        ImageDraw.Draw(im).rectangle((490, 100, 540, 240), fill="black")
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    with pytest.raises(ValueError):
+        grid.split(buf.getvalue())
+
+
+def test_gate():
+    settings = SimpleNamespace(pruna_demo_user_id="demo", pruna_api_key="test", supabase_url=grid.STAGING)
+    job = dict(user_id="demo", total_attempts=1)
+    assert grid.enabled(settings, job)
+    assert not grid.enabled(settings, dict(job, user_id="stranger"))
+    assert not grid.enabled(settings, dict(job, total_attempts=2))
+    settings.supabase_url = "https://prod.supabase.co"
+    assert not grid.enabled(settings, job)
+
+
+@pytest.mark.skipif(os.getenv("OUTVIRA_LIVE_GRID") != "consented-test", reason="paid reference edit")
+def test_live_grid(tmp_path):
+    directory = Path(os.environ["OUTVIRA_REFERENCE_DIR"]).resolve()
+    crops = {}
+    for name in grid.SLOTS:
+        with Image.open(directory / (name + ".png")) as im:
+            crops[name] = im.convert("RGBA")
+    tiles = grid.generate(crops, os.environ["PRUNA_API_KEY"])
+    for name, tile in tiles.items():
+        tile.save(tmp_path / (name + ".png"))
+    print("Review locally:", tmp_path)
