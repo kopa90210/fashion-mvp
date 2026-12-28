@@ -74,7 +74,7 @@ class FakeDb:
 def settings():
     # Only the fields used by this provider; no environment or secret loading.
     return SimpleNamespace(gemini_api_key="test-key", gemini_outfit_model="test-model",
-                           outfit_max_garments=8)
+                           outfit_max_garments=8, pruna_outfit_reference="garment_crops")
 
 
 @pytest.fixture
@@ -230,3 +230,39 @@ def test_staging_sheet(settings, garments, failure, monkeypatch):
     assert len(db.deletes) == int(failure == "partial")
     for item in result:
         assert bool(item["reconstructed"]) == (failure == "none" and item["category"] in p_image.SLOTS)
+
+
+@pytest.mark.parametrize("outcome", ["success", "timeout", "missing_slot", "retry"])
+def test_source_photo_is_the_image_reference(settings, garments, outcome, monkeypatch):
+    from ai_service.providers.outfit import p_image
+
+    settings.pruna_demo_user_id = USER_ID
+    settings.pruna_api_key = "fake"
+    settings.supabase_url = p_image.STAGING
+    settings.pruna_outfit_reference = "source_photo"
+    if outcome != "missing_slot":
+        garments.append(dict(garments[0], category="outerwear", subcategory="jacket"))
+    if outcome != "retry":
+        for garment in garments:
+            del garment["mask"]
+    reconstruct = Mock(return_value={slot: Image.new("RGB", (512, 512)) for slot in p_image.SLOTS})
+    if outcome == "timeout":
+        reconstruct.side_effect = TimeoutError()
+    monkeypatch.setattr(p_image, "generate_from_photo", reconstruct)
+    db = FakeDb()
+    client = FakeGeminiClient(json.dumps({"boxes": garments}))
+    result = GeminiOutfitProvider(settings, client=client).extract(
+        db, dict(JOB, total_attempts=2 if outcome == "retry" else 1),
+    )
+
+    assert reconstruct.call_count == int(outcome in ("success", "timeout"))
+    request = client.calls[0]
+    assert ("segmentation mask" in request["input"][0]["text"]) == (outcome == "retry")
+    schema = request["response_format"]["schema"]
+    assert any("mask" in item["properties"] for item in schema["$defs"].values()) == (outcome == "retry")
+    if reconstruct.called:
+        source, key = reconstruct.call_args.args
+        assert (source.size, source.getpixel((0, 0)), key) == ((100, 120), (0, 0, 128), "fake")
+    assert all(item["original"] for item in result)
+    for item in result:
+        assert bool(item["reconstructed"]) == (outcome == "success" and item["category"] in p_image.SLOTS)

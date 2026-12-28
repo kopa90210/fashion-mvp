@@ -69,6 +69,34 @@ def test_block_unexpected_destinations(url):
         grid._check_url(url, "/v1/files/")
 
 
+def test_source_reference_sends_photo_pixels_without_metadata():
+    source = Image.new("RGB", (1600, 800), "navy")
+    source.info["exif"] = b"private-photo-metadata"
+    requests = []
+
+    def serve(request):
+        requests.append(request.method)
+        if request.url.path == "/v1/files":
+            assert b'filename="outfit.jpg"' in request.content
+            assert b"private-photo-metadata" not in request.content
+            jpeg = request.content[request.content.index(b"\xff\xd8\xff"):]
+            with Image.open(io.BytesIO(jpeg)) as photo:
+                assert photo.size == (1536, 768)
+                assert photo.getpixel((0, 0))[2] > 120
+                assert not photo.getexif()
+            return httpx.Response(201, json={"urls": {"get": "/v1/files/source"}})
+        if request.url.path == "/v1/predictions":
+            payload = json.loads(request.content)["input"]
+            assert payload["images"] == [grid.API + "/files/source"]
+            assert payload["prompt"] == grid.SOURCE_PROMPT
+            return httpx.Response(200, json={"status": "succeeded", "generation_url": "/v1/predictions/delivery/source.png"})
+        return httpx.Response(200, content=grid.sheet(fixture_crops()))
+
+    tiles = grid.generate_from_photo(source, "test", transport=httpx.MockTransport(serve))
+    assert tuple(tiles) == grid.SLOTS
+    assert requests == ["POST", "POST", "GET"]
+
+
 @pytest.mark.parametrize("defect", ["blank", "edge", "repeat", "wrong_size"])
 def test_bad_layout(defect):
     im = Image.open(io.BytesIO(grid.sheet(fixture_crops())))
