@@ -20,7 +20,11 @@ def fixture_crops():
     return crops
 
 
-def test_real_request_shape_and_hidden_pixels():
+@pytest.mark.parametrize("delivery_url", [
+    "https://api.pruna.ai/v1/predictions/delivery/a/b/out.png",
+    "/v1/predictions/delivery/a/b/out.png",
+])
+def test_real_request_shape_and_hidden_pixels(delivery_url):
     crops = fixture_crops()
     requests = []
     def serve(req):
@@ -37,8 +41,8 @@ def test_real_request_shape_and_hidden_pixels():
             arg = json.loads(req.content)["input"]
             assert arg["images"] == [grid.API + "/files/sample"]
             assert arg["megapixels"] == 1 and arg["aspect_ratio"] == "1:1"
-            return httpx.Response(200, json={"status": "succeeded",
-                                 "generation_url": grid.API + "/predictions/delivery/a/b/out.png"})
+            return httpx.Response(200, json={"status": "succeeded", "generation_url": delivery_url})
+        assert req.url.host == "api.pruna.ai"
         assert req.url.path == "/v1/predictions/delivery/a/b/out.png"
         return httpx.Response(200, content=grid.sheet(crops))
     tiles = grid.generate(crops, "test", transport=httpx.MockTransport(serve))
@@ -48,8 +52,18 @@ def test_real_request_shape_and_hidden_pixels():
         assert tile.getpixel((256, 256)) == crops[name].getpixel((75, 90))[:3]
 
 
-@pytest.mark.parametrize("url", ["http://api.pruna.ai/v1/files/a", "https://example.org/v1/files/a",
-                                "https://api.pruna.ai/v1/files/../bad", "https://api.pruna.ai@bad/v1/files/x"])
+@pytest.mark.parametrize("url", [
+    "http://api.pruna.ai/v1/files/a",
+    "https://example.org/v1/files/a",
+    "https://api.pruna.ai/v1/files/../bad",
+    "https://api.pruna.ai@bad/v1/files/x",
+    "//api.pruna.ai/v1/files/a",
+    "//example.org/v1/files/a",
+    "///v1/files/a",
+    "/v1/files/../bad",
+    "/v1/files/a?unexpected=query",
+    "/v1/predictions/delivery/a/b/out.png",
+])
 def test_block_unexpected_destinations(url):
     with pytest.raises(ValueError):
         grid._check_url(url, "/v1/files/")

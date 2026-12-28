@@ -7,7 +7,8 @@ import httpx
 from PIL import Image, ImageChops
 
 STAGING = "https://xaxwzncbvmxicbnvjfad.supabase.co"
-API = "https://api.pruna.ai/v1"
+API_ORIGIN = "https://api.pruna.ai"
+API = f"{API_ORIGIN}/v1"
 SLOTS = ("outerwear", "top", "bottom", "footwear")
 PROMPT = (
     "Edit the four isolated garment references in image 1 into a square 2x2 "
@@ -72,8 +73,11 @@ def split(data):
 
 
 def _check_url(url, prefix):
+    # Pruna can return a root-relative file or delivery path.
+    if url.startswith(prefix):
+        url = f"{API_ORIGIN}{url}"
     parts = urlsplit(url)
-    if (parts.scheme != "https" or parts.netloc != "api.pruna.ai"
+    if (f"{parts.scheme}://{parts.netloc}" != API_ORIGIN
             or not parts.path.startswith(prefix) or parts.query or parts.fragment
             or not re.fullmatch(r"[a-zA-Z0-9_./-]+", parts.path) or ".." in parts.path):
         raise ValueError("Unexpected provider URL")
