@@ -13,6 +13,7 @@ from google import genai
 from PIL import Image
 
 from ai_service.config import Settings
+from ai_service.providers.outfit import p_image
 from ai_service.outfit_photo_observability import (
     OutfitPhotoObservation, current_observation, elapsed_ms, log_event, observe_outfit_photo,
 )
@@ -35,7 +36,8 @@ from ai_service.providers.outfit.gemini_normalizer import (
 )
 
 from ai_service.providers.outfit.gemini_schema import (
-    GeminiGarment,
+    GeminiGarmentLocation,
+    GeminiOutfitLocations,
     GeminiOutfitResponse,
 )
 
@@ -143,7 +145,12 @@ class GeminiOutfitProvider:
         self,
         image: bytes,
         mime_type: str,
-    ) -> GeminiOutfitResponse:
+        *,
+        locations_only: bool = False,
+    ) -> GeminiOutfitResponse | GeminiOutfitLocations:
+
+        response_type = GeminiOutfitLocations if locations_only else GeminiOutfitResponse
+        prompt = PROMPT.replace("- segmentation mask polygon normalized 0-1000\n", "") if locations_only else PROMPT
 
         encoded = base64.b64encode(
             image
@@ -167,10 +174,11 @@ class GeminiOutfitProvider:
                     .interactions
                     .create(
                         model=self.model,
+                        store=False,
                         input=[
                             {
                                 "type": "text",
-                                "text": PROMPT,
+                                "text": prompt,
                             },
                             {
                                 "type": "image",
@@ -183,8 +191,7 @@ class GeminiOutfitProvider:
                             "mime_type":
                                 "application/json",
                             "schema":
-                                GeminiOutfitResponse
-                                .model_json_schema(),
+                                response_type.model_json_schema(),
                         },
                         generation_config={
                             "thinking_level": "low",
@@ -195,8 +202,7 @@ class GeminiOutfitProvider:
                 validation_started = time.perf_counter()
                 try:
                     result = (
-                        GeminiOutfitResponse
-                        .model_validate_json(
+                        response_type.model_validate_json(
                             interaction.output_text
                         )
                     )
@@ -272,7 +278,7 @@ class GeminiOutfitProvider:
 
     def _normalize(
         self,
-        garment: GeminiGarment,
+        garment: GeminiGarmentLocation,
     ) -> dict[str, Any] | None:
 
         category = normalize_category(
@@ -355,6 +361,31 @@ class GeminiOutfitProvider:
                 garment.box_2d
             ),
         }
+
+    def _add_grid(self, db, user_id, results, crops, *, source_photo=None):
+        started = time.perf_counter()
+        assets = {}
+        try:
+            if source_photo is None:
+                tiles = p_image.generate(crops, self._settings.pruna_api_key)
+            else:
+                tiles = p_image.generate_from_photo(source_photo, self._settings.pruna_api_key)
+            for slot in p_image.SLOTS:
+                assets[slot] = self._upload_crop(db, user_id, tiles[slot])
+        except Exception as exc:
+            for asset in assets.values():
+                try:
+                    db.delete_private_image(user_id, asset["object_path"])
+                except Exception:
+                    log_event(logger, "p_image_cleanup_failed", level=logging.WARNING)
+            log_event(logger, "p_image_fallback", level=logging.WARNING,
+                      safe_error_code=type(exc).__name__, duration_ms=elapsed_ms(started))
+            return
+        for result in results:
+            result["reconstructed"] = assets.get(result["category"])
+        log_event(logger, "p_image_completed", duration_ms=elapsed_ms(started),
+                  garment_count=len(assets))
+
     def _upload_crop(
         self,
         db: Any,
@@ -506,6 +537,8 @@ class GeminiOutfitProvider:
 
         log_event(logger, "source_fetch_completed", duration_ms=elapsed_ms(source_started),
                   byte_size=len(image_bytes), mime_type=mime_type)
+        preview = p_image.enabled(self._settings, job)
+        use_source_photo = preview and self._settings.pruna_outfit_reference == "source_photo"
         if observation:
             observation.stage = "provider_request"
         provider_started = time.perf_counter()
@@ -513,6 +546,7 @@ class GeminiOutfitProvider:
             response = self._call_gemini(
                 image_bytes,
                 mime_type,
+                locations_only=use_source_photo,
             )
         finally:
             if observation:
@@ -535,7 +569,14 @@ class GeminiOutfitProvider:
 
                 source = opened.convert("RGB")
 
-                for garment in response.boxes:
+                crops = {}
+                seen = set()
+                ambiguous = False
+                # One logical pair per matching shoe description in the demo.
+                boxes = response.boxes
+                if preview:
+                    boxes = p_image.dedupe_shoes(boxes)
+                for garment in boxes:
 
                     normalized = (
                         self._normalize(
@@ -551,7 +592,7 @@ class GeminiOutfitProvider:
                             render_segmented_garment(
                                 source,
                                 garment.box_2d,
-                                garment.mask,
+                                getattr(garment, "mask", []),
                             )
                         )
                     except Exception as exc:
@@ -559,6 +600,16 @@ class GeminiOutfitProvider:
                             "Gemini mask could not "
                             "be rendered"
                         ) from exc
+
+                    slot = normalized["category"]
+                    if preview and slot in p_image.SLOTS:
+                        if slot in seen:
+                            ambiguous = True
+                        seen.add(slot)
+                        if not use_source_photo and decoded.mode != "bounding_box_fallback":
+                            sample = crop.copy()
+                            sample.thumbnail((424, 424))
+                            crops[slot] = sample
 
                     original_asset = (
                         self._upload_crop(
@@ -574,17 +625,16 @@ class GeminiOutfitProvider:
                         ]
                     )
 
-                    results.append({
-                        **normalized,
+                    results.append({**normalized, "original": original_asset,
+                                    "reconstructed": None})
 
-                        "original":
-                            original_asset,
-
-                        # Track A:
-                        # no prettifier yet.
-                        "reconstructed":
-                            None,
-                    })
+                if preview:
+                    if use_source_photo and not ambiguous and seen == set(p_image.SLOTS):
+                        self._add_grid(db, user_id, results, crops, source_photo=source)
+                    elif not ambiguous and len(crops) == len(p_image.SLOTS):
+                        self._add_grid(db, user_id, results, crops)
+                    else:
+                        log_event(logger, "p_image_grid_skipped", garment_count=len(crops))
 
         except Exception:
             for path in uploaded_paths:

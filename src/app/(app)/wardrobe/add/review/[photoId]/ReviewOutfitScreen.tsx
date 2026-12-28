@@ -131,8 +131,15 @@ function FocusedPiece({
           onClick={onToggleAlternate}
           className="mt-2.5 self-start text-xs text-[#6D6257] underline underline-offset-4 transition-colors hover:text-[#1D1B18] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1D1B18] focus-visible:ring-offset-2 sm:text-sm"
         >
-          {alternate ? 'Show original photo' : 'See alternate view'}
+          {alternate ? 'Show original photo' : 'Preview AI flat lay'}
         </button>
+      )}
+
+      {alternate && item.reconstructedImageUrl && (
+        <p role="note" className="mt-2 text-sm text-[#6D6257]">
+          AI preview. Check the item, color and details against your photo.
+          Adding this piece saves the preview.
+        </p>
       )}
 
       {/* Piece details close below the stage */}

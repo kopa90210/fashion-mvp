@@ -3,14 +3,10 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 
-class GeminiGarment(BaseModel):
+class GeminiGarmentLocation(BaseModel):
     box_2d: list[int] = Field(
         min_length=4,
         max_length=4,
-    )
-
-    mask: list[list[int]] = Field(
-        min_length=3,
     )
 
     category: str
@@ -36,6 +32,14 @@ class GeminiGarment(BaseModel):
         ge=0,
         le=1,
     )
+
+
+class GeminiGarment(GeminiGarmentLocation):
+    mask: list[list[int]] = Field(min_length=3)
+
+
+class GeminiOutfitLocations(BaseModel):
+    boxes: list[GeminiGarmentLocation]
 
 
 class GeminiOutfitResponse(BaseModel):

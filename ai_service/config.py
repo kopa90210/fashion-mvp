@@ -47,6 +47,9 @@ class Settings(BaseSettings):
 
     # V2 Gemini provider
     gemini_api_key: str = ""
+    pruna_api_key: str = ""
+    pruna_demo_user_id: str = ""
+    pruna_outfit_reference: Literal["garment_crops", "source_photo"] = "source_photo"
     gemini_outfit_model: str = "gemini-3.8-flash"
     gemini_outfit_fallback_model: str = "gemini-3.5-flash-lite"
     gemini_outfit_thinking_level: str = "low"
