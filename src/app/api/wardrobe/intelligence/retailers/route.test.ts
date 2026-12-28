@@ -5,17 +5,19 @@ import { decideDailyFind } from '@/src/lib/wardrobe-intelligence/decision'
 import { tops, shoes } from '@/src/lib/wardrobe-intelligence/test-wardrobe'
 import { POST } from './route'
 
-const mocks = vi.hoisted(() => ({ client: vi.fn(), quota: vi.fn(), wardrobe: vi.fn(), verify: vi.fn() }))
+const mocks = vi.hoisted(() => ({ client: vi.fn(), quota: vi.fn(), wardrobe: vi.fn(), verify: vi.fn(), gap: vi.fn() }))
 vi.mock('server-only', () => ({}))
 vi.mock('@/src/lib/supabase/server', () => ({ createClient: mocks.client }))
 vi.mock('@/src/lib/stylist/quota', () => ({ reserveStylistQuota: mocks.quota }))
-vi.mock('@/src/lib/stylist/wardrobe', () => ({ loadDailyFindWardrobe: mocks.wardrobe }))
+vi.mock('@/src/lib/stylist/wardrobe', () => ({ loadDailyFindWardrobe: mocks.wardrobe, loadStylistWardrobe: mocks.wardrobe }))
+vi.mock('@/src/lib/stylist/discovery-gap', () => ({ discoveryGap: mocks.gap }))
 
 vi.mock('@/src/lib/stylist/retailer-verification', () => ({ verifyRetailerOffers: mocks.verify }))
 
 const evidence = buildWardrobeEvidence('eval-owner', [...tops, ...shoes], null)
 const decision = decideDailyFind(evidence, { occasion: 'work', maximumBudgetEgp: 1500 })
 const input = { occasion: 'work', maximumBudgetEgp: 1500, collection: 'masculine', decisionId: decision.decisionId }
+const explore = { mode: 'explore', occasion: 'work', maximumBudgetEgp: 2000, collection: 'masculine' }
 const request = (body: unknown = input, headers: Record<string, string> = {}) =>
   new Request('https://demo.example/api/wardrobe/intelligence/retailers', {
     method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body),
@@ -27,6 +29,7 @@ beforeEach(() => {
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', STAGING_URL)
   vi.stubEnv('STYLEGRAPH_QA_MODE', 'false')
   vi.stubEnv('ENABLE_DAILY_FIND', 'true')
+  vi.stubEnv('ENABLE_METERED_SHOPPER_AI', 'false')
   vi.stubEnv('TAVILY_API_KEY', 'test-only')
   mocks.client.mockResolvedValue({ auth: { getUser: async () => ({ data: { user: { id: 'eval-owner' } } }) } })
   mocks.quota.mockResolvedValue(true)
@@ -36,6 +39,30 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.resetAllMocks() })
 
 describe('Daily Finds retailer search', () => {
+  it('lets a user explore a wardrobe gap through the retailer endpoint without a BUY decision', async () => {
+    vi.stubEnv('ENABLE_METERED_SHOPPER_AI', 'true')
+    vi.stubEnv('ENABLE_STYLIST', 'false')
+    mocks.gap.mockReturnValue('bottom')
+    const url = 'https://www.defacto.com.eg/en-eg/men-chinos-123456'
+    const network = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ results: [{ title: 'Men chinos', url }] }))
+    const response = await POST(request(explore))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ status: 'ok', leads: [{ title: 'Men chinos', url, retailer: 'www.defacto.com.eg', offer: null }] })
+    expect(network).toHaveBeenCalledTimes(1)
+    expect(mocks.quota).toHaveBeenCalledWith('eval-owner', 'gemini_daily')
+  })
+  it('returns an empty result without spending discovery quota when there is no useful explore category', async () => {
+    vi.stubEnv('ENABLE_METERED_SHOPPER_AI', 'true')
+    mocks.gap.mockReturnValue(null)
+    const network = vi.spyOn(globalThis, 'fetch')
+    expect(await (await POST(request(explore))).json()).toEqual({ status: 'ok', leads: [] })
+    expect(mocks.quota).not.toHaveBeenCalledWith('eval-owner', 'gemini_daily')
+    expect(network).not.toHaveBeenCalled()
+  })
+  it('keeps explore disabled outside the metered shopping pilot', async () => {
+    expect((await POST(request(explore))).status).toBe(404)
+    expect(mocks.client).not.toHaveBeenCalled()
+  })
   it('searches both allowed domains with one bounded request, without leaking wardrobe identity', async () => {
     expect(decision.decision).toBe('BUY')
     if (decision.decision !== 'BUY') throw new Error('Expected BUY fixture')

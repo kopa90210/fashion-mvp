@@ -1,9 +1,10 @@
 import { createClient } from '@/src/lib/supabase/server'
 import { pilotFeatureEnabled } from '@/src/lib/config/pilot'
 import { REQUIRE_QA_HEADER } from '@/src/lib/config/environment'
-import { occasions, type Occasion, type Collection } from '@/src/lib/stylist/intent'
+import { occasions, type Occasion, type Gap } from '@/src/lib/stylist/intent'
 import { reserveStylistQuota } from '@/src/lib/stylist/quota'
-import { loadDailyFindWardrobe } from '@/src/lib/stylist/wardrobe'
+import { loadDailyFindWardrobe, loadStylistWardrobe } from '@/src/lib/stylist/wardrobe'
+import { discoveryGap } from '@/src/lib/stylist/discovery-gap'
 import { discoverRetailerLeads, discoveryEnabled } from '@/src/lib/stylist/product-discovery'
 import { verifyRetailerOffers } from '@/src/lib/stylist/retailer-verification'
 import { personalizationOptions } from '@/src/lib/wardrobe-intelligence/personalization'
@@ -29,37 +30,49 @@ export async function POST(request: Request) {
     const body = await readIntelligenceInput(request)
     if ('error' in body) return respond({ error: body.error }, 400)
     const { input } = body
-    if (Object.keys(input).some(key => !['occasion', 'maximumBudgetEgp', 'collection', 'decisionId'].includes(key)))
+    if (Object.keys(input).some(key => !['occasion', 'maximumBudgetEgp', 'collection', 'decisionId', 'mode'].includes(key)))
       return respond({ error: 'Invalid request' }, 400)
-    const { occasion, maximumBudgetEgp, collection, decisionId } = input
+    const { occasion, maximumBudgetEgp, collection, decisionId, mode } = input
+    const exploring = mode === 'explore'
     if (!occasions.includes(occasion as Occasion) ||
         (collection !== 'masculine' && collection !== 'feminine') ||
         typeof maximumBudgetEgp !== 'number' || !Number.isInteger(maximumBudgetEgp) ||
         maximumBudgetEgp < 1 || maximumBudgetEgp > 100000 ||
-        typeof decisionId !== 'string' || !/^[a-f0-9]{64}$/.test(decisionId))
+        (exploring ? decisionId !== undefined : mode !== undefined ||
+          typeof decisionId !== 'string' || !/^[a-f0-9]{64}$/.test(decisionId)))
       return respond({ error: 'Invalid search preferences' }, 400)
+    if (exploring && !pilotFeatureEnabled('ENABLE_METERED_SHOPPER_AI'))
+      return respond({ error: 'Not enabled' }, 404)
     const db = await createClient()
     const { data: { user } } = await db.auth.getUser()
     if (!user) return respond({ error: 'Sign in first' }, 401)
     if (!await reserveStylistQuota(user.id, 'api_hourly')) return respond({ error: 'Hourly limit reached' }, 429)
-    const evidence = await loadDailyFindWardrobe(db, user.id)
     const preferences = { occasion: occasion as Occasion, maximumBudgetEgp }
-    const base = decideDailyFind(evidence, preferences)
-    const options = pilotFeatureEnabled('ENABLE_DAILY_FIND_GEMINI') ? personalizationOptions(evidence, preferences, base) : [base]
-    const decision = options.find(option => option.decisionId === decisionId)
-    if (!decision || decision.decision !== 'BUY')
-      return respond({ error: 'Refresh your wardrobe decision first' }, 409)
+    let spec: { subtype: string; color: string | null; material: string | null } | undefined
+    let role: Gap | null
+    if (exploring) {
+      const wardrobe = await loadStylistWardrobe(db, user.id)
+      role = discoveryGap(wardrobe, { mode: 'shop', occasion: preferences.occasion, role: null, budget: maximumBudgetEgp }, collection)
+      if (!role) return respond({ status: 'ok', leads: [] })
+    } else {
+      const evidence = await loadDailyFindWardrobe(db, user.id)
+      const base = decideDailyFind(evidence, preferences)
+      const options = pilotFeatureEnabled('ENABLE_DAILY_FIND_GEMINI') ? personalizationOptions(evidence, preferences, base) : [base]
+      const decision = options.find(option => option.decisionId === decisionId)
+      if (!decision || decision.decision !== 'BUY')
+        return respond({ error: 'Refresh your wardrobe decision first' }, 409)
+      spec = decision.specification
+      role = decision.specification.role
+    }
     // Reuse the existing paid-discovery allowance; no Gemini call is made here.
     if (!await reserveStylistQuota(user.id, 'gemini_daily')) return respond({ error: 'Daily discovery limit reached' }, 429)
-    const spec = decision.specification
-    const intent = { mode: 'shop' as const, occasion: decision.occasion, role: spec.role, budget: maximumBudgetEgp }
-    const result = await discoverRetailerLeads(intent, collection as Collection, fetch,
-      { subtype: spec.subtype, color: spec.color, material: spec.material })
+    const intent = { mode: 'shop' as const, occasion: preferences.occasion, role, budget: maximumBudgetEgp }
+    const result = await discoverRetailerLeads(intent, collection, fetch, spec)
     if (result.status !== 'ok') return respond({ status: result.status, leads: [] })
     // Exact specification evidence must be present in the product title; unknowns are not matches.
-    const matching = result.leads.filter(lead => matchesSpecification(lead.title, spec))
-    const checked = await verifyRetailerOffers(matching, intent, collection as Collection)
-    const products = new Map(checked.products.filter(product => matchesSpecification(product.title, spec))
+    const matching = spec ? result.leads.filter(lead => matchesSpecification(lead.title, spec)) : result.leads
+    const checked = await verifyRetailerOffers(matching, intent, collection)
+    const products = new Map(checked.products.filter(product => !spec || matchesSpecification(product.title, spec))
       .map(product => [product.url, product]))
     return respond({ status: 'ok', leads: checked.leads.map(({ title, url, retailer }) => {
       const product = products.get(url)

@@ -8,7 +8,7 @@ import styles from './editorial.module.css'
 
 type Offer = { title: string; priceEgp: number; checkedAt: string }
 type Lead = { title: string; url: string; retailer: string; offer: Offer | null }
-type Status = 'idle' | 'loading' | 'ok' | 'error'
+type Status = 'idle' | 'loading' | 'ok' | 'error' | 'disabled' | 'refresh' | 'rate-limited'
 const brands: Record<string, string> = {
   'www.defacto.com.eg': 'DeFacto Egypt', 'www.lcwaikiki.eg': 'LC Waikiki Egypt',
 }
@@ -51,16 +51,23 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
     setStatus('loading')
     setLeads([])
     try {
-      const res = await fetch(buy ? '/api/wardrobe/intelligence/retailers' : '/api/stylist', {
+      const res = await fetch('/api/wardrobe/intelligence/retailers', {
         method: 'POST', credentials: 'same-origin', cache: 'no-store',
-        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(buy ? 25000 : 90000)]),
-        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': crypto.randomUUID() },
-        body: JSON.stringify(buy ? { occasion: brief.occasion, maximumBudgetEgp: budget, collection, decisionId: brief.retailerDecisionId } : { view: 'ask', question: 'Shop for a useful wardrobe addition for ' + (brief.occasion === 'going-out' ? 'going out' : brief.occasion), collection, budget }),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(25000)]),
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ occasion: brief.occasion, maximumBudgetEgp: budget, collection,
+          ...(buy ? { decisionId: brief.retailerDecisionId } : { mode: 'explore' }),
+        }),
       })
+      if (controller.signal.aborted) return
+      if (!res.ok) {
+        setStatus(res.status === 404 ? 'disabled' : res.status === 409 ? 'refresh' : res.status === 429 ? 'rate-limited' : 'error')
+        return
+      }
       const data = await res.json()
       if (controller.signal.aborted) return
-      if (!res.ok || (buy ? data?.status !== 'ok' : data?.discovery?.status !== 'ok')) { setStatus('error'); return }
-      setLeads(readLeads(buy ? data.leads : data?.discovery?.leads, budget))
+      if (data?.status !== 'ok') { setStatus(data?.status === 'disabled' ? 'disabled' : 'error'); return }
+      setLeads(readLeads(data.leads, budget))
       setStatus('ok')
     } catch { if (!controller.signal.aborted) setStatus('error') }
     finally { if (pending.current === controller) pending.current = null }
@@ -85,7 +92,7 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
               <option value="feminine">{ar ? 'نسائي' : 'Women’s'}</option>
             </select>
           </label>
-          <button type="button" className={styles.discoverButton} disabled={!collection || !validBudget || status === 'loading'} onClick={() => void search()}>
+          <button type="button" className={styles.discoverButton} disabled={!collection || !validBudget || status === 'loading' || status === 'disabled' || status === 'refresh'} onClick={() => void search()}>
             {status === 'loading' ? <LoaderCircle size={17} className={styles.spinner} aria-hidden="true" /> : <Search size={17} aria-hidden="true" />}
             {status === 'loading' ? (ar ? 'جارٍ البحث…' : 'Finding pieces…') :
               status === 'error' ? (ar ? 'حاول مجددًا' : 'Retry search') : (ar ? 'اكتشف القطع' : 'Discover pieces')}
@@ -105,7 +112,10 @@ export default function DailyFindRetailers({ brief, language }: { brief: Editori
           </article>
         ))}
       </div>}
-      <p role="status">{status === 'error' ? (ar ? 'البحث غير متاح الآن. يمكنك تحديث القرار أو المحاولة لاحقًا.' : 'Search is unavailable. Refresh the decision or try again later.') :
+      <p role="status">{status === 'disabled' ? (ar ? 'البحث في المتاجر غير مفعّل في هذه النسخة.' : 'Retailer search is disabled in this preview.') :
+        status === 'refresh' ? (ar ? 'حدّث قرار دولابك قبل البحث مرة أخرى.' : 'Refresh your wardrobe decision before searching again.') :
+        status === 'rate-limited' ? (ar ? 'وصلت إلى حدّ البحث. حاول لاحقًا.' : 'Search limit reached. Try again later.') :
+        status === 'error' ? (ar ? 'البحث في المتاجر غير متاح الآن. حاول لاحقًا.' : 'Retailer search is temporarily unavailable. Try again later.') :
         status === 'ok' && !leads.length ? (ar ? 'لم نجد قطعًا مطابقة. جرّب البحث مرة أخرى أو غيّر الميزانية.' : 'No matching pieces found. Try again or change your budget.') : ''}</p>
       {leads.length > 0 && <p className={styles.specFoot}>{ar ? 'تحقّق من التفاصيل لدى المتجر. التنسيقات تخص القطعة المقترحة، لا المنتج بعينه.' : 'Check details at the store. Looks illustrate the proposed piece, not the exact product.'}</p>}
     </section>
